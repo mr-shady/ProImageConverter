@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.3.0-2F6FED">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.4.0-2F6FED">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5B6577">
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-5B6577">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-5B6577">
@@ -30,12 +30,16 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/shots/dark.png" alt="Pro Image Converter after converting 34 images to WEBP" width="900">
+  <img src="docs/assets/shots/dark.png" alt="Pro Image Converter with a thumbnail gallery and an output filename pattern" width="900">
 </p>
 
 > **Try it in your browser:** the [website](https://mr-shady.github.io/ProImageConverter/#playground) has a small live converter (WEBP / JPG / PNG) that runs entirely on your machine — nothing is uploaded.
 
 ---
+
+## New in 1.4.0
+
+Select images in a live folder gallery or drop files into the window. Switch between English (the default) and Persian in the header. Under the folders, enable **Rename output** to set a filename pattern. For example, `some_name_{Y}*progfx*{N}` produces `some_name_2026_progfx_1.webp` for the first WebP output in 2026. Use `{name}` for the original stem. The Help button explains all three placeholders.
 
 ## ✨ Features
 
@@ -70,7 +74,7 @@ The app detects at runtime which formats your installed libraries can read and w
 
 Grab the standalone executable — no Python needed:
 
-**[⬇ ProImageConverter.exe — v1.3.0, Windows 10/11 x64 (~42 MB)](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe)**
+**[⬇ ProImageConverter.exe — v1.4.0, Windows 10/11 x64](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe)**
 
 If Windows SmartScreen warns you, click **More info → Run anyway**.
 
@@ -114,7 +118,7 @@ python smoke_test.py
 **Pro Image Converter** یک برنامه‌ی دسکتاپ ویندوز برای تبدیل دسته‌ای و سریع تصاویر است که با پایتون و CustomTkinter ساخته شده است.
 
 - **وب‌سایت:** [mr-shady.github.io/ProImageConverter](https://mr-shady.github.io/ProImageConverter/) (با امکان امتحان آنلاین داخل مرورگر)
-- **دانلود:** [ProImageConverter.exe نسخه‌ی 1.3.0، ویندوز ۶۴ بیتی](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe) — بدون نیاز به نصب پایتون
+- **دانلود:** [ProImageConverter.exe نسخه‌ی 1.4.0، ویندوز ۶۴ بیتی](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe) — بدون نیاز به نصب پایتون
 
 ### قابلیت‌های کلیدی
 
@@ -132,7 +136,7 @@ python smoke_test.py
 2. فایل `install.bat` را اجرا کنید.
 3. سپس `run.bat` را اجرا کنید.
 
-راهنمای کامل فارسی، تغییرات نسخه‌ی ۱.۳ و رفع خطاهای رایج در [README_FA.md](README_FA.md) است.
+راهنمای کامل فارسی، تغییرات نسخه‌های اخیر و رفع خطاهای رایج در [README_FA.md](README_FA.md) است.
 
 ---
 

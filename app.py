@@ -11,6 +11,7 @@ The interface is intentionally built around three ideas:
 from __future__ import annotations
 
 import os
+from datetime import date
 import queue
 import re
 import subprocess
@@ -21,6 +22,11 @@ import tkinter as tk
 from pathlib import Path
 from typing import Callable
 
+from tkinterdnd2 import COPY, DND_FILES, REFUSE_DROP, TkinterDnD
+from image_picker import ImagePicker
+
+import ui_language as ui
+from ui_language import msg, translate
 import customtkinter as ctk
 from PIL import Image, ImageColor
 from tkinter import colorchooser, filedialog, messagebox
@@ -37,7 +43,10 @@ from converter_core import (
     LOSSY_FORMATS,
     RAW_ENABLED,
     SVG_ENABLED,
+    DEFAULT_NAME_PATTERN,
+    output_stem,
     available_output_formats,
+    supported_input_extensions,
 )
 from settings_store import load_settings, save_settings
 
@@ -89,13 +98,6 @@ TAB_NAMES = ("خروجی", "پردازش", "اندازه")
 THEME_NAMES = ("تیره", "روشن", "سیستم")
 THEME_MODES = {"تیره": "dark", "روشن": "light", "سیستم": "system"}
 
-_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
-
-
-def to_fa(value: object) -> str:
-    """Format a number for display with Persian digits."""
-    return str(value).translate(_FA_DIGITS).replace(".", "٫")
-
 
 def shorten_text(value: str, limit: int = 48) -> str:
     text = str(value)
@@ -134,21 +136,14 @@ def short_path(value: str, limit: int = 42) -> str:
     return prefix + "\\".join(tail)
 
 
-def format_duration(seconds: float) -> str:
+def format_duration(seconds: float) -> ui.Message:
     seconds = max(0.0, float(seconds))
-    if seconds < 10:
-        text = f"{seconds:.1f} ثانیه"
-    elif seconds < 60:
-        text = f"{round(seconds)} ثانیه"
-    elif seconds < 3600:
-        minutes = int(seconds // 60)
-        remainder = int(round(seconds % 60))
-        text = f"{minutes} دقیقه" + (f" و {remainder} ثانیه" if remainder else "")
-    else:
-        hours = int(seconds // 3600)
-        minutes = int((seconds % 3600) // 60)
-        text = f"{hours} ساعت و {minutes} دقیقه"
-    return to_fa(text)
+    if seconds < 60:
+        return msg("{} ثانیه", round(seconds, 1) if seconds < 10 else round(seconds))
+    if seconds < 3600:
+        return msg("{} دقیقه", round(seconds / 60, 1))
+    return msg("{} ساعت و {} دقیقه", int(seconds // 3600), int(seconds % 3600 // 60))
+
 
 
 def resource_path(relative_path: str) -> Path:
@@ -194,7 +189,7 @@ class Toast:
         )
         self.frame.grid_columnconfigure(1, weight=1)
 
-        self._close = ctk.CTkButton(
+        self._close = ui.Button(
             self.frame,
             text="✕",
             width=26,
@@ -213,7 +208,7 @@ class Toast:
         self._badge.grid_propagate(False)
         self._badge.grid(row=0, column=2, rowspan=2, sticky="n", padx=(10, 14), pady=14)
 
-        self._glyph = ctk.CTkLabel(
+        self._glyph = ui.Label(
             self._badge,
             text="✓",
             font=ctk.CTkFont(size=16, weight="bold"),
@@ -221,7 +216,7 @@ class Toast:
         )
         self._glyph.place(relx=0.5, rely=0.5, anchor="center")
 
-        self._title = ctk.CTkLabel(
+        self._title = ui.Label(
             self.frame,
             text="",
             anchor="e",
@@ -230,7 +225,7 @@ class Toast:
         )
         self._title.grid(row=0, column=1, sticky="ew", padx=(4, 0), pady=(10, 0))
 
-        self._body = ctk.CTkLabel(
+        self._body = ui.Label(
             self.frame,
             text="",
             anchor="e",
@@ -240,7 +235,7 @@ class Toast:
         )
         self._body.grid(row=1, column=1, sticky="ew", padx=(4, 0), pady=(2, 6))
 
-        self._action = ctk.CTkButton(
+        self._action = ui.Button(
             self.frame,
             text="",
             width=132,
@@ -587,6 +582,7 @@ class SettingsPane:
         self._schedule_refresh()
 
     def _on_canvas_configure(self, _event) -> None:
+        self.canvas.itemconfigure(self.window, width=max(1, _event.width - self.GUTTER * 2))
         self._schedule_refresh()
 
     def _schedule_refresh(self) -> None:
@@ -641,7 +637,7 @@ class SettingsPane:
 # ---------------------------------------------------------------------------
 
 
-class ProImageConverterApp(ctk.CTk):
+class ProImageConverterApp(ctk.CTk, TkinterDnD.DnDWrapper):
     SIDEBAR_WIDTH = 402
 
     def __init__(self) -> None:
@@ -649,10 +645,15 @@ class ProImageConverterApp(ctk.CTk):
 
         self.title(f"{APP_NAME} {APP_VERSION}")
         self.configure(fg_color=PALETTE["bg"])
-        self.minsize(1060, 660)
+        self.minsize(540, 410)
+        self.compact = None
+        self.show_settings = False
+        self.dropped_files = None
+        self._source_ready = False
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.saved_settings = load_settings()
+        ui.LANGUAGE = "fa" if self.saved_settings.get("language") == "fa" else "en"
         self._settings_save_job: str | None = None
         self._scan_after_job: str | None = None
         self._poll_job: str | None = None
@@ -698,7 +699,6 @@ class ProImageConverterApp(ctk.CTk):
         self.resize_hint: ctk.CTkLabel | None = None
         self.input_path_label: ctk.CTkLabel | None = None
         self.output_path_label: ctk.CTkLabel | None = None
-        self.scan_badge: ctk.CTkLabel | None = None
         self.summary_main: ctk.CTkLabel | None = None
         self.log_scroll: SlimScrollbar | None = None
         self.toast: Toast | None = None
@@ -738,6 +738,8 @@ class ProImageConverterApp(ctk.CTk):
         self.preserve_structure_var = ctk.BooleanVar(
             value=bool(self.saved_settings.get("preserve_structure", True))
         )
+        self.rename_var = ctk.BooleanVar(value=self.saved_settings.get("rename_enabled", False))
+        self.pattern_var = ctk.StringVar(value=self.saved_settings.get("name_pattern", DEFAULT_NAME_PATTERN))
         self.overwrite_var = ctk.BooleanVar(value=bool(self.saved_settings.get("overwrite", False)))
         self.preserve_timestamps_var = ctk.BooleanVar(
             value=bool(self.saved_settings.get("preserve_timestamps", True))
@@ -888,8 +890,8 @@ class ProImageConverterApp(ctk.CTk):
 
         screen_width = self.winfo_screenwidth()
         screen_height = self.winfo_screenheight()
-        width = min(1260, max(1060, screen_width - 80))
-        height = min(840, max(660, screen_height - 100))
+        width = min(1260, max(540, screen_width - 80))
+        height = min(840, max(410, screen_height - 100))
         x = max(0, (screen_width - width) // 2)
         y = max(0, (screen_height - height) // 2 - 24)
         self.geometry(f"{width}x{height}+{x}+{y}")
@@ -916,6 +918,71 @@ class ProImageConverterApp(ctk.CTk):
         self._build_header()
         self._build_sidebar()
         self._build_workspace()
+        self.bind("<Configure>", self._on_window_resize, add="+")
+        TkinterDnD.require(self)
+        self.drop_target_register(DND_FILES)
+        self.drop_overlay = self._card(self)
+        ui.Label(self.drop_overlay, text="تصاویر را اینجا رها کنید",
+                 font=self._font(22, "bold"), text_color=PALETTE["accent"]).pack(expand=True)
+        self.dnd_bind("<<DropEnter>>", self._drag_enter)
+        self.dnd_bind("<<DropLeave>>", self._drag_leave)
+        self.dnd_bind("<<Drop>>", self._on_drop)
+
+    def _drag_enter(self, event):
+        if self._run_active:
+            return REFUSE_DROP
+        if event.data:
+            extensions = supported_input_extensions()
+            if not any(Path(item).suffix.lower() in extensions for item in self.tk.splitlist(event.data)):
+                return REFUSE_DROP
+        self.drop_overlay.place(relx=.03, rely=.08, relwidth=.94, relheight=.85)
+        self.drop_overlay.lift()
+        return COPY
+
+    def _drag_leave(self, event):
+        self.drop_overlay.place_forget()
+        return COPY
+
+    def _on_window_resize(self, event):
+        if event.widget is self:
+            self.picker.resize()
+            compact = self._reverse_window_scaling(event.width) < 1030
+            if compact != self.compact:
+                self.compact = compact
+                self.show_settings = False
+                self._layout_panes()
+
+    def _toggle_language(self):
+        ui.LANGUAGE = "fa" if ui.LANGUAGE == "en" else "en"
+        self.language_button.configure(text="English" if ui.LANGUAGE == "fa" else "فارسی")
+        pending = [self]
+        while pending:
+            widget = pending.pop()
+            if isinstance(widget, (ui.LocalizedText, ui.Segments)):
+                widget.refresh_language()
+            pending.extend(widget.winfo_children())
+        self._update_summary()
+        self._schedule_settings_save()
+
+    def _toggle_settings(self):
+        self.show_settings = not self.show_settings
+        self._layout_panes()
+
+    def _layout_panes(self):
+        self.grid_columnconfigure(1, minsize=0 if self.compact else self.SIDEBAR_WIDTH)
+        if self.compact:
+            self.pane_button.grid()
+            self.pane_button.configure(text="بازگشت به تصاویر" if self.show_settings else "تنظیمات")
+            if self.show_settings:
+                self.workspace.grid_remove()
+                self.sidebar.grid(column=0)
+            else:
+                self.sidebar.grid_remove()
+                self.workspace.grid()
+        else:
+            self.pane_button.grid_remove()
+            self.workspace.grid()
+            self.sidebar.grid(column=1)
 
     # -- header ---------------------------------------------------------
 
@@ -926,11 +993,11 @@ class ProImageConverterApp(ctk.CTk):
         header.grid_propagate(False)
 
         brand = ctk.CTkFrame(header, fg_color="transparent")
-        brand.grid(row=0, column=2, sticky="e", padx=(20, 24), pady=12)
+        brand.grid(row=0, column=2, sticky="e", padx=(4, 16), pady=9)
         brand.grid_columnconfigure(0, weight=1)
 
         logo = self._logo_image()
-        self.brand_icon = ctk.CTkLabel(
+        self.brand_icon = ui.Label(
             brand,
             text="" if logo else "◈",
             image=logo,
@@ -938,17 +1005,17 @@ class ProImageConverterApp(ctk.CTk):
             font=self._font(22, "bold"),
             text_color=PALETTE["accent"],
         )
-        self.brand_icon.grid(row=0, column=1, rowspan=2, padx=(0, 20))
+        self.brand_icon.grid(row=0, column=1, rowspan=2, padx=(12, 0))
 
         title_row = ctk.CTkFrame(brand, fg_color="transparent")
         title_row.grid(row=0, column=0, sticky="e")
-        ctk.CTkLabel(
+        ui.Label(
             title_row,
             text="Pro Image Converter",
             font=self._font(17, "bold"),
             text_color=PALETTE["text"],
         ).pack(side="right")
-        ctk.CTkLabel(
+        ui.Label(
             title_row,
             text=f"v{APP_VERSION}",
             font=self._font(9, "bold"),
@@ -957,20 +1024,22 @@ class ProImageConverterApp(ctk.CTk):
             corner_radius=6,
             width=42,
             height=18,
-        ).pack(side="right", padx=(8, 0))
+        ).pack(side="right", padx=(0, 10))
 
-        ctk.CTkLabel(
+        ui.Label(
             brand,
-            text="تبدیل گروهی تصاویر؛ سریع، امن و بدون معطلی",
+            text="تبدیل گروهی تصاویر",
             font=self._font(11),
             text_color=PALETTE["muted"],
         ).grid(row=1, column=0, sticky="e", pady=(1, 0))
 
-        self.theme_button = ctk.CTkSegmentedButton(
-            header,
+        controls = ctk.CTkFrame(header, fg_color="transparent")
+        controls.grid(row=0, column=0, padx=10)
+        self.theme_button = ui.Segments(
+            controls,
             values=["سیستم", "روشن", "تیره"],
             command=self._change_theme,
-            width=198,
+            width=132,
             height=30,
             corner_radius=9,
             border_width=1,
@@ -983,7 +1052,14 @@ class ProImageConverterApp(ctk.CTk):
             font=self._font(10),
             dynamic_resizing=False,
         )
-        self.theme_button.grid(row=0, column=0, sticky="w", padx=24)
+        self.pane_button = ui.Button(header, text="تنظیمات", width=65, font=self._font(11, "bold"), command=self._toggle_settings)
+        self.pane_button.grid(row=0, column=1)
+        self.pane_button.grid_remove()
+        self.theme_button.pack(side="left")
+        self.language_button = ui.Button(controls, width=60, height=30,
+            text="English" if ui.LANGUAGE == "fa" else "فارسی", font=self._font(11),
+            command=self._toggle_language)
+        self.language_button.pack(side="left", padx=(6, 0))
 
         ctk.CTkFrame(header, fg_color=PALETTE["border"], height=1, corner_radius=0).place(
             relx=0, rely=1, anchor="sw", relwidth=1
@@ -993,6 +1069,7 @@ class ProImageConverterApp(ctk.CTk):
 
     def _build_sidebar(self) -> None:
         sidebar = ctk.CTkFrame(self, fg_color=PALETTE["sidebar"], corner_radius=0)
+        self.sidebar = sidebar
         sidebar.grid(row=1, column=1, sticky="nsew")
         sidebar.grid_columnconfigure(0, weight=1)
         sidebar.grid_rowconfigure(2, weight=1)
@@ -1004,20 +1081,20 @@ class ProImageConverterApp(ctk.CTk):
         head = ctk.CTkFrame(sidebar, fg_color="transparent")
         head.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 10))
 
-        ctk.CTkLabel(
+        ui.Label(
             head,
             text="تنظیمات تبدیل",
             font=self._font(14, "bold"),
             text_color=PALETTE["text"],
         ).pack(side="right")
-        ctk.CTkLabel(
+        ui.Label(
             head,
             text="ذخیره خودکار",
             font=self._font(10),
             text_color=PALETTE["faint"],
         ).pack(side="right", padx=(0, 8))
 
-        self.tab_bar = ctk.CTkSegmentedButton(
+        self.tab_bar = ui.Segments(
             sidebar,
             values=["اندازه", "پردازش", "خروجی"],
             command=self._switch_tab,
@@ -1057,7 +1134,7 @@ class ProImageConverterApp(ctk.CTk):
             corner_radius=12,
         )
         summary.grid(row=3, column=0, sticky="ew", padx=20, pady=(12, 0))
-        self.summary_main = ctk.CTkLabel(
+        self.summary_main = ui.Label(
             summary,
             text="",
             font=self._font(10),
@@ -1078,7 +1155,7 @@ class ProImageConverterApp(ctk.CTk):
                 f"RAW {'✓' if RAW_ENABLED else '—'}",
             ]
         )
-        ctk.CTkLabel(
+        ui.Label(
             footer,
             text=capabilities,
             font=self._font(10),
@@ -1106,7 +1183,7 @@ class ProImageConverterApp(ctk.CTk):
             self._schedule_settings_save()
 
     def _section_title(self, parent, text: str) -> ctk.CTkLabel:
-        return ctk.CTkLabel(
+        return ui.Label(
             parent,
             text=text,
             font=self._font(11, "bold"),
@@ -1119,7 +1196,7 @@ class ProImageConverterApp(ctk.CTk):
         card.pack(fill="x", pady=(0, 10))
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=14, pady=(12, 2))
-        ctk.CTkLabel(
+        ui.Label(
             head,
             text=title,
             font=self._font(11, "bold"),
@@ -1157,7 +1234,7 @@ class ProImageConverterApp(ctk.CTk):
         text_box = ctk.CTkFrame(row, fg_color="transparent")
         text_box.pack(side="right", fill="x", expand=True, padx=(10, 0))
 
-        label = ctk.CTkLabel(
+        label = ui.Label(
             text_box,
             text=title,
             font=self._font(11),
@@ -1169,7 +1246,7 @@ class ProImageConverterApp(ctk.CTk):
         label.pack(anchor="e")
 
         if subtitle:
-            ctk.CTkLabel(
+            ui.Label(
                 text_box,
                 text=subtitle,
                 font=self._font(10),
@@ -1199,7 +1276,7 @@ class ProImageConverterApp(ctk.CTk):
         for index, name in enumerate(self.formats):
             row, raw_column = divmod(index, columns)
             column = columns - 1 - raw_column  # fill right-to-left
-            button = ctk.CTkButton(
+            button = ui.Button(
                 format_grid,
                 text=name,
                 width=58,
@@ -1212,7 +1289,7 @@ class ProImageConverterApp(ctk.CTk):
             button.grid(row=row, column=column, sticky="ew", padx=2, pady=3)
             self.format_buttons[name] = button
 
-        self.format_note = ctk.CTkLabel(
+        self.format_note = ui.Label(
             parent,
             text="",
             font=self._font(10),
@@ -1227,13 +1304,13 @@ class ProImageConverterApp(ctk.CTk):
         quality_card.grid(row=3, column=0, sticky="ew", pady=(14, 0))
         quality_head = ctk.CTkFrame(quality_card, fg_color="transparent")
         quality_head.pack(fill="x", padx=14, pady=(12, 0))
-        ctk.CTkLabel(
+        ui.Label(
             quality_head,
             text="کیفیت / فشرده‌سازی",
             font=self._font(11),
             text_color=PALETTE["text"],
         ).pack(side="right")
-        self.quality_value_label = ctk.CTkLabel(
+        self.quality_value_label = ui.Label(
             quality_head,
             text="",
             font=self._font(13, "bold"),
@@ -1256,7 +1333,7 @@ class ProImageConverterApp(ctk.CTk):
         )
         self.quality_slider.pack(fill="x", padx=14, pady=(8, 2))
 
-        self.quality_hint = ctk.CTkLabel(
+        self.quality_hint = ui.Label(
             quality_card,
             text="",
             font=self._font(10),
@@ -1275,14 +1352,14 @@ class ProImageConverterApp(ctk.CTk):
 
         bg_text = ctk.CTkFrame(bg_row, fg_color="transparent")
         bg_text.pack(side="right", fill="x", expand=True)
-        ctk.CTkLabel(
+        ui.Label(
             bg_text,
             text="رنگ جایگزین شفافیت",
             font=self._font(11),
             text_color=PALETTE["text"],
             anchor="e",
         ).pack(anchor="e")
-        self.bg_hint = ctk.CTkLabel(
+        self.bg_hint = ui.Label(
             bg_text,
             text="",
             font=self._font(10),
@@ -1293,7 +1370,7 @@ class ProImageConverterApp(ctk.CTk):
         )
         self.bg_hint.pack(anchor="e", pady=(1, 0))
 
-        self.bg_button = ctk.CTkButton(
+        self.bg_button = ui.Button(
             bg_row,
             text=self.background_color,
             width=88,
@@ -1324,7 +1401,7 @@ class ProImageConverterApp(ctk.CTk):
         )
 
         card = self._settings_card(parent, "متادیتا (EXIF)")
-        self.metadata_seg = ctk.CTkSegmentedButton(
+        self.metadata_seg = ui.Segments(
             card,
             values=["حذف کامل", "حفظ"],
             variable=self.metadata_mode_var,
@@ -1341,7 +1418,7 @@ class ProImageConverterApp(ctk.CTk):
             font=self._font(10, "bold"),
         )
         self.metadata_seg.pack(fill="x", padx=14, pady=(4, 0))
-        ctk.CTkLabel(
+        ui.Label(
             card,
             text="«حذف کامل» پس از اصلاح چرخش، EXIF/XMP و پروفایل رنگ را پاک می‌کند.",
             font=self._font(10),
@@ -1389,7 +1466,7 @@ class ProImageConverterApp(ctk.CTk):
             pady=(6, 4),
         )
 
-        ctk.CTkLabel(
+        ui.Label(
             card,
             text="عرض‌های آماده",
             font=self._font(10),
@@ -1401,9 +1478,9 @@ class ProImageConverterApp(ctk.CTk):
         preset_row.pack(fill="x", padx=14)
         self.preset_buttons = {}
         for value in (1920, 1280, 800, 640):
-            button = ctk.CTkButton(
+            button = ui.Button(
                 preset_row,
-                text=to_fa(value),
+                text=value,
                 width=58,
                 height=28,
                 corner_radius=8,
@@ -1418,14 +1495,14 @@ class ProImageConverterApp(ctk.CTk):
         fields.pack(fill="x", padx=14, pady=(14, 0))
         fields.grid_columnconfigure((0, 1), weight=1, uniform="dimension")
 
-        ctk.CTkLabel(
+        ui.Label(
             fields,
             text="عرض (پیکسل)",
             font=self._font(10),
             text_color=PALETTE["muted"],
             anchor="e",
         ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
-        ctk.CTkLabel(
+        ui.Label(
             fields,
             text="ارتفاع (پیکسل)",
             font=self._font(10),
@@ -1433,7 +1510,7 @@ class ProImageConverterApp(ctk.CTk):
             anchor="w",
         ).grid(row=0, column=0, sticky="ew", padx=(0, 6))
 
-        self.width_entry = ctk.CTkEntry(
+        self.width_entry = ui.Entry(
             fields,
             textvariable=self.max_width_var,
             justify="center",
@@ -1444,7 +1521,7 @@ class ProImageConverterApp(ctk.CTk):
         )
         self.width_entry.grid(row=1, column=1, sticky="ew", padx=(6, 0), pady=(5, 0))
 
-        self.height_entry = ctk.CTkEntry(
+        self.height_entry = ui.Entry(
             fields,
             textvariable=self.max_height_var,
             justify="center",
@@ -1455,7 +1532,7 @@ class ProImageConverterApp(ctk.CTk):
         )
         self.height_entry.grid(row=1, column=0, sticky="ew", padx=(0, 6), pady=(5, 0))
 
-        self.resize_hint = ctk.CTkLabel(
+        self.resize_hint = ui.Label(
             card,
             text="یک مقدار را خالی بگذارید تا بُعد دیگر خودکار محاسبه شود.",
             font=self._font(10),
@@ -1482,197 +1559,97 @@ class ProImageConverterApp(ctk.CTk):
         ws = ctk.CTkFrame(self, fg_color="transparent")
         ws.grid(row=1, column=0, sticky="nsew", padx=(22, 18), pady=(16, 16))
         ws.grid_columnconfigure(0, weight=1)
-        ws.grid_rowconfigure(3, weight=1)
+        ws.grid_rowconfigure(0, weight=1)
         self.workspace = ws
 
-        self._build_path_card(ws)
-        self._build_stats(ws)
-        self._build_progress(ws)
-        self._build_log(ws)
+        content = ctk.CTkScrollableFrame(ws, fg_color="transparent")
+        content.grid(row=0, column=0, sticky="nsew")
+        def scroll_range(first, last):
+            content._scrollbar.set(first, last)
+            if float(last) - float(first) >= .9999:
+                content._scrollbar.grid_remove()
+            else:
+                content._scrollbar.grid()
+        content._parent_canvas.configure(yscrollcommand=scroll_range)
+        content.grid_columnconfigure(0, weight=1)
+        self._build_path_card(content)
+        self._build_naming(content)
+        self.picker = ImagePicker(content, self, PALETTE)
+        self.picker.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        self._build_progress(content)
+        self._build_log(content)
         self._build_actions(ws)
 
         self.toast = Toast(self)
 
+    def _build_naming(self, parent):
+        bar = self._card(parent)
+        bar.grid(row=1, column=0, sticky="ew", pady=(7, 0))
+        bar.grid_columnconfigure(2, weight=1)
+        switch = ctk.CTkSwitch(bar, text="", variable=self.rename_var, width=35, switch_width=34,
+                               command=self._sync_naming)
+        switch.grid(row=0, column=0, padx=(10, 2))
+        ui.Label(bar, text="نام‌گذاری خروجی", font=self._font(11)).grid(row=0, column=1, padx=4)
+        self.pattern_entry = ui.Entry(bar, textvariable=self.pattern_var, font=self._font(12))
+        self.pattern_entry.grid(row=0, column=2, sticky="ew", padx=6, pady=5)
+        ui.Button(bar, text="راهنما", width=52, height=26, font=self._font(11),
+                  command=self._show_naming_help).grid(row=0, column=3, padx=(0, 8))
+        self._sync_naming()
+
+    def _sync_naming(self):
+        self.pattern_entry.configure(state="normal" if self.rename_var.get() else "disabled")
+
+    def _show_naming_help(self):
+        messagebox.showinfo(translate("راهنمای نام‌گذاری"), ui.NAMING_HELP[ui.LANGUAGE], parent=self)
+
     def _build_path_card(self, parent) -> None:
         card = self._card(parent)
         card.grid(row=0, column=0, sticky="ew")
-        card.grid_columnconfigure(0, weight=1, uniform="path")
-        card.grid_columnconfigure(2, weight=1, uniform="path")
+        card.grid_columnconfigure(0, weight=1)
+        folders = ctk.CTkFrame(card, fg_color="transparent")
+        folders.grid(row=0, column=0, sticky="ew", padx=10, pady=6)
+        folders.grid_columnconfigure(1, weight=1)
+        self.input_path_label = self._folder_row(folders, 0, "پوشه ورودی", self.input_var,
+                                                 self._choose_input_folder)
+        self.output_path_label = self._folder_row(folders, 1, "پوشه خروجی", self.output_var,
+                                                  self._choose_output_folder)
+        stats = ctk.CTkFrame(card, fg_color=PALETTE["surface_muted"], corner_radius=9)
+        stats.grid(row=0, column=1, padx=(0, 8), pady=6)
+        self.stat_total = self._stat(stats, 0, "کل فایل‌ها", "text")
+        self.stat_success = self._stat(stats, 1, "موفق", "success")
+        self.stat_skipped = self._stat(stats, 2, "ردشده", "skip")
+        self.stat_error = self._stat(stats, 3, "خطا", "danger")
 
-        self.output_path_label = self._path_tile(
-            card,
-            0,
-            "پوشه خروجی",
-            self.output_var,
-            self._choose_output_folder,
-            open_folder=True,
-        )
-        ctk.CTkLabel(
-            card,
-            text="←",
-            font=self._font(18),
-            text_color=PALETTE["faint"],
-        ).grid(row=0, column=1, padx=2)
-
-        self.input_path_label = self._path_tile(
-            card,
-            2,
-            "پوشه ورودی",
-            self.input_var,
-            self._choose_input_folder,
-            with_refresh=True,
-            with_badge=True,
-        )
-
-    def _path_tile(
-        self,
-        parent,
-        column: int,
-        title: str,
-        variable,
-        pick_command: Callable[[], None],
-        *,
-        with_refresh: bool = False,
-        open_folder: bool = False,
-        with_badge: bool = False,
-    ) -> ctk.CTkLabel:
-        tile = ctk.CTkFrame(parent, fg_color="transparent")
-        tile.grid(row=0, column=column, sticky="nsew", padx=14, pady=12)
-
-        head = ctk.CTkFrame(tile, fg_color="transparent")
-        head.pack(fill="x")
-        ctk.CTkLabel(
-            head,
-            text=title,
-            font=self._font(11),
-            text_color=PALETTE["muted"],
-        ).pack(side="right")
-
-        if with_badge:
-            self.scan_badge = ctk.CTkLabel(
-                head,
-                text="—",
-                font=self._font(9, "bold"),
-                text_color=PALETTE["accent"],
-                fg_color=PALETTE["accent_soft"],
-                corner_radius=8,
-                width=86,
-                height=20,
-            )
-            self.scan_badge.pack(side="right", padx=(8, 0))
-
-        label = ctk.CTkLabel(
-            tile,
-            text="—",
-            font=self._font(11),
-            text_color=PALETTE["text"],
-            anchor="e",
-            justify="right",
-            cursor="hand2",
-        )
-        label.pack(fill="x", pady=(6, 10))
-        label.bind("<Button-1>", lambda _event, target=variable: self._copy_path(target))
-
-        buttons = ctk.CTkFrame(tile, fg_color="transparent")
-        buttons.pack(fill="x")
-
-        pick = ctk.CTkButton(
-            buttons,
-            text="انتخاب",
-            width=70,
-            height=30,
-            corner_radius=8,
-            border_width=1,
-            fg_color="transparent",
-            border_color=PALETTE["accent"],
-            hover_color=PALETTE["accent_soft"],
-            text_color=PALETTE["accent"],
-            font=self._font(10, "bold"),
-            command=pick_command,
-        )
-        pick.pack(side="right")
-
-        if with_refresh:
-            refresh = ctk.CTkButton(
-                buttons,
-                text="↻",
-                width=30,
-                height=30,
-                corner_radius=8,
-                fg_color=PALETTE["surface_muted"],
-                hover_color=PALETTE["surface_hover"],
-                text_color=PALETTE["muted"],
-                font=self._font(13),
-                command=self._schedule_scan,
-            )
-            refresh.pack(side="right", padx=(6, 0))
-
-        if open_folder:
-            open_button = ctk.CTkButton(
-                buttons,
-                text="باز کردن",
-                width=84,
-                height=28,
-                corner_radius=8,
-                fg_color="transparent",
-                hover_color=PALETTE["surface_hover"],
-                text_color=PALETTE["muted"],
-                font=self._font(10),
-                command=self._open_output_folder,
-            )
-            open_button.pack(side="left")
-
+    def _folder_row(self, parent, row, title, variable, choose):
+        ui.Label(parent, text=title, font=self._font(11, "bold")).grid(row=row, column=0, padx=3)
+        label = ui.Label(parent, text="—", width=1, anchor="w", font=self._font(11),
+                         text_color=PALETTE["muted"], cursor="hand2")
+        label.grid(row=row, column=1, sticky="ew", padx=6)
+        label.bind("<Button-1>", lambda _: self._copy_path(variable))
+        ui.Button(parent, text="انتخاب", width=51, height=24, font=self._font(10),
+                  command=choose).grid(row=row, column=2, pady=3)
+        if row == 0:
+            ui.Button(parent, text="↻", width=26, height=24, command=self._schedule_scan
+                      ).grid(row=row, column=3, padx=3)
         return label
 
-    def _build_stats(self, parent) -> None:
-        stats = ctk.CTkFrame(parent, fg_color="transparent")
-        stats.grid(row=1, column=0, sticky="ew", pady=(12, 0))
-        for column in range(4):
-            stats.grid_columnconfigure(column, weight=1, uniform="stat")
-
-        self.stat_total = self._stat_card(stats, 3, "کل فایل‌ها", PALETTE["text"])
-        self.stat_success = self._stat_card(stats, 2, "موفق", PALETTE["success"])
-        self.stat_skipped = self._stat_card(stats, 1, "ردشده", PALETTE["skip"])
-        self.stat_error = self._stat_card(stats, 0, "خطا", PALETTE["danger"])
-
-    def _stat_card(self, parent, column: int, title: str, value_color) -> ctk.CTkLabel:
-        card = self._card(parent)
-        card.grid(row=0, column=column, sticky="ew", padx=4)
-
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=12, pady=10)
-        ctk.CTkLabel(
-            row,
-            text=title,
-            font=self._font(11),
-            text_color=PALETTE["muted"],
-            anchor="e",
-        ).pack(side="right")
-        ctk.CTkLabel(
-            row,
-            text="●",
-            font=self._font(7),
-            text_color=value_color,
-        ).pack(side="right", padx=(0, 5))
-
-        value = ctk.CTkLabel(
-            row,
-            text="۰",
-            font=self._font(21, "bold"),
-            text_color=value_color,
-            anchor="w",
-        )
-        value.pack(side="left")
+    def _stat(self, parent, index, title, color):
+        row, col = divmod(index, 2)
+        ui.Label(parent, text=title, height=22, font=self._font(10),
+                 text_color=PALETTE["muted"]).grid(row=row, column=2*col, padx=(6, 2))
+        value = ui.Label(parent, text="۰", height=22, font=self._font(12, "bold"),
+                         text_color=PALETTE[color])
+        value.grid(row=row, column=2*col+1, padx=(1, 6))
         return value
 
     def _build_progress(self, parent) -> None:
         card = self._card(parent)
-        card.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        card.grid(row=3, column=0, sticky="ew", pady=(12, 0))
 
         head = ctk.CTkFrame(card, fg_color="transparent")
-        head.pack(fill="x", padx=14, pady=(11, 6))
+        head.pack(fill="x", padx=14, pady=(3, 0))
 
-        self.status_label = ctk.CTkLabel(
+        self.status_label = ui.Label(
             head,
             text="آماده برای تبدیل",
             font=self._font(11, "bold"),
@@ -1681,7 +1658,7 @@ class ProImageConverterApp(ctk.CTk):
         )
         self.status_label.pack(side="right", fill="x", expand=True)
 
-        self.progress_percent = ctk.CTkLabel(
+        self.progress_percent = ui.Label(
             head,
             text="۰٪",
             font=self._font(13, "bold"),
@@ -1691,27 +1668,27 @@ class ProImageConverterApp(ctk.CTk):
 
         self.progress_bar = ctk.CTkProgressBar(
             card,
-            height=8,
-            corner_radius=4,
+            height=4,
+            corner_radius=2,
             progress_color=PALETTE["accent"],
             fg_color=PALETTE["surface_muted"],
         )
-        self.progress_bar.pack(fill="x", padx=14, pady=(0, 8))
+        self.progress_bar.pack(fill="x", padx=14, pady=(1, 6))
         self.progress_bar.set(0)
 
-        foot = ctk.CTkFrame(card, fg_color="transparent")
-        foot.pack(fill="x", padx=14, pady=(0, 11))
+        foot = ctk.CTkFrame(head, fg_color="transparent")
+        foot.pack(side="left", padx=6)
 
-        self.progress_detail = ctk.CTkLabel(
+        self.progress_detail = ui.Label(
             foot,
-            text="۰ از ۰ فایل",
+            text="",
             font=self._font(10),
             text_color=PALETTE["muted"],
             anchor="e",
         )
-        self.progress_detail.pack(side="right")
+        self.progress_detail.pack(side="right", padx=4)
 
-        self.progress_meta = ctk.CTkLabel(
+        self.progress_meta = ui.Label(
             foot,
             text="",
             font=self._font(10),
@@ -1722,7 +1699,7 @@ class ProImageConverterApp(ctk.CTk):
 
     def _build_log(self, parent) -> None:
         card = self._card(parent)
-        card.grid(row=3, column=0, sticky="nsew", pady=(12, 0))
+        card.grid(row=4, column=0, sticky="nsew", pady=(12, 0))
         card.grid_columnconfigure(0, weight=1)
         card.grid_rowconfigure(1, weight=1)
 
@@ -1730,16 +1707,16 @@ class ProImageConverterApp(ctk.CTk):
         head.grid(row=0, column=0, sticky="ew", padx=14, pady=(9, 5))
         head.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(
+        ui.Label(
             head,
-            text="Processing log",
+            text="گزارش پردازش",
             font=self._font(11, "bold"),
             text_color=PALETTE["text"],
         ).grid(row=0, column=1, sticky="e")
 
-        clear = ctk.CTkButton(
+        clear = ui.Button(
             head,
-            text="Clear",
+            text="پاک کردن",
             width=72,
             height=26,
             corner_radius=8,
@@ -1764,6 +1741,8 @@ class ProImageConverterApp(ctk.CTk):
         self.log_box = tk.Text(
             body,
             wrap="word",
+            height=3,
+            width=1,
             borderwidth=0,
             highlightthickness=1,
             highlightbackground=self._theme_color("border"),
@@ -1787,21 +1766,23 @@ class ProImageConverterApp(ctk.CTk):
         self.log_scroll = SlimScrollbar(
             body,
             command=self.log_box.yview,
+            height=1,
             width=8,
             background=self._theme_color("surface_muted"),
             thumb=self._theme_color("faint"),
             hover=self._theme_color("muted"),
         )
         self.log_scroll.grid(row=0, column=0, sticky="ns", padx=(0, 6))
-        self.log_box.configure(yscrollcommand=self.log_scroll.set)
+        def scroll_log(first, last):
+            self.log_scroll.set(first, last)
+            if float(last) - float(first) >= .9999:
+                self.log_scroll.grid_remove()
+            else:
+                self.log_scroll.grid()
+        self.log_box.configure(yscrollcommand=scroll_log)
 
         self._configure_log_tags()
-        self.log_box.insert(
-            "end",
-            "Ready.\n"
-            "Shortcuts: Ctrl+Enter start | Esc cancel | Ctrl+O choose input folder\n",
-            "meta",
-        )
+
         self.log_box.configure(state="disabled")
 
     def _theme_color(self, key: str) -> str:
@@ -1843,10 +1824,10 @@ class ProImageConverterApp(ctk.CTk):
         actions.grid(row=4, column=0, sticky="ew", pady=(14, 0))
         actions.grid_columnconfigure(2, weight=1)
 
-        self.start_button = ctk.CTkButton(
+        self.start_button = ui.Button(
             actions,
             text="شروع تبدیل",
-            width=186,
+            width=138,
             height=46,
             corner_radius=12,
             font=self._font(13, "bold"),
@@ -1856,7 +1837,7 @@ class ProImageConverterApp(ctk.CTk):
         )
         self.start_button.grid(row=0, column=0, sticky="w")
 
-        self.cancel_button = ctk.CTkButton(
+        self.cancel_button = ui.Button(
             actions,
             text="لغو",
             width=92,
@@ -1875,10 +1856,10 @@ class ProImageConverterApp(ctk.CTk):
         self.cancel_button.grid(row=0, column=1, padx=(10, 0))
         self.cancel_button.grid_remove()
 
-        self.open_output_button = ctk.CTkButton(
+        self.open_output_button = ui.Button(
             actions,
             text="باز کردن پوشه خروجی",
-            width=172,
+            width=144,
             height=46,
             corner_radius=12,
             fg_color="transparent",
@@ -1910,6 +1891,7 @@ class ProImageConverterApp(ctk.CTk):
         self.max_width_var.trace_add("write", self._on_width_changed)
 
         tracked = (
+            self.rename_var, self.pattern_var,
             self.input_var,
             self.output_var,
             self.output_format_var,
@@ -1973,6 +1955,9 @@ class ProImageConverterApp(ctk.CTk):
             "theme": self.theme_button.get(),
             "settings_tab": self.tab_bar.get(),
             "window_geometry": geometry,
+            "language": ui.LANGUAGE,
+            "rename_enabled": bool(self.rename_var.get()),
+            "name_pattern": self.pattern_var.get(),
         }
 
     def _schedule_settings_save(self, *_args) -> None:
@@ -1997,12 +1982,14 @@ class ProImageConverterApp(ctk.CTk):
                 self._append_log(f"[SETTINGS] Could not save settings: {exc}")
 
     def _on_paths_changed(self, *_args) -> None:
+        self._source_ready = self.dropped_files is not None
         self._refresh_path_labels()
         if not self._run_active:
             self._reset_results()
         self._schedule_scan()
 
     def _on_include_subfolders_changed(self, *_args) -> None:
+        self._source_ready = self.dropped_files is not None
         self._sync_structure_state()
         self._schedule_scan()
 
@@ -2016,29 +2003,29 @@ class ProImageConverterApp(ctk.CTk):
         output_format = self.output_format_var.get()
         parts = [output_format]
         if output_format in LOSSY_FORMATS or output_format == "PNG":
-            parts.append(f"کیفیت {to_fa(self.quality_var.get())}")
+            parts.append(msg('کیفیت {}', self.quality_var.get()))
 
         if self.resize_enabled_var.get():
             width = self.max_width_var.get().strip()
             height = self.max_height_var.get().strip()
             if width and height:
-                parts.append(f"اندازه {to_fa(width)}×{to_fa(height)}")
+                parts.append(msg('اندازه {}×{}', width, height))
             elif width:
-                parts.append(f"عرض {to_fa(width)}")
+                parts.append(msg('عرض {}', width))
             elif height:
-                parts.append(f"ارتفاع {to_fa(height)}")
+                parts.append(msg('ارتفاع {}', height))
             else:
                 parts.append("اندازه خودکار")
         else:
             parts.append("اندازه اصلی")
 
         parts.append("حذف متادیتا" if self.metadata_mode_var.get() == "حذف کامل" else "حفظ متادیتا")
-        self.summary_main.configure(text="  •  ".join(parts))
+        self.summary_main.configure(text=msg("  •  ".join("{}" for _ in parts), *parts))
 
     def _refresh_path_labels(self) -> None:
         if self.input_path_label is not None:
             self.input_path_label.configure(
-                text=short_path(self.input_var.get().strip() or "—", 40)
+                text="فایل‌های رهاشده" if self.dropped_files is not None else short_path(self.input_var.get().strip() or "—", 32)
             )
         if self.output_path_label is not None:
             self.output_path_label.configure(
@@ -2057,7 +2044,8 @@ class ProImageConverterApp(ctk.CTk):
                 self.after_cancel(self._scan_after_job)
             except Exception:
                 pass
-        self._scan_after_job = self.after(450, self._start_scan)
+        self._scan_generation += 1
+        self._scan_after_job = self.after(150, self._start_scan)
 
     def _start_scan(self) -> None:
         self._scan_after_job = None
@@ -2065,15 +2053,7 @@ class ProImageConverterApp(ctk.CTk):
             return
 
         input_text = self.input_var.get().strip()
-        if not input_text:
-            self._set_scan_badge("—")
-            return
-
         folder = Path(input_text).expanduser()
-        if not folder.is_dir():
-            self._set_scan_badge("مسیر نامعتبر")
-            return
-
         output_text = self.output_var.get().strip()
         output = Path(output_text).expanduser() if output_text else folder
         options = ConversionOptions(
@@ -2085,48 +2065,51 @@ class ProImageConverterApp(ctk.CTk):
 
         self._scan_generation += 1
         generation = self._scan_generation
-        self._set_scan_badge("در حال شمارش…")
+
         threading.Thread(
             target=self._scan_worker,
-            args=(generation, options),
+            args=(generation, options, self.dropped_files),
             daemon=True,
         ).start()
 
-    def _scan_worker(self, generation: int, options: ConversionOptions) -> None:
+    def _scan_worker(self, generation, options, dropped):
         try:
-            count = len(BatchImageConverter(options).discover_files())
-            self.ui_queue.put(("scan_done", generation, count, None))
-        except Exception as exc:  # pragma: no cover - defensive
-            self.ui_queue.put(("scan_done", generation, 0, exc))
+            files = dropped if dropped is not None else BatchImageConverter(options).discover_files()
+            stamps = {}
+            for path in files:
+                try:
+                    info = path.stat()
+                    stamps[path] = (info.st_mtime_ns, info.st_size)
+                except OSError:
+                    continue
+            self.ui_queue.put(("scan_done", generation, stamps, None))
+        except Exception as exc:
+            self.ui_queue.put(("scan_done", generation, {}, exc))
 
-    def _handle_scan_done(self, generation: int, count: int, error: Exception | None) -> None:
+    def _handle_scan_done(self, generation, stamps, error):
         if generation != self._scan_generation or self._run_active:
             return
-
+        self._scan_after_job = self.after(3000, self._start_scan)
         if error is not None:
-            self._set_scan_badge("خطا")
+            self.status_label.configure(text="خطا")
             self._append_log_lines([f"[SCAN] Could not scan input files: {error}"])
             return
-
+        self._source_ready = True
+        self.picker.update_files(stamps)
+        count = len(stamps)
         self.scanned_count = count
-        self._set_scan_badge(f"{to_fa(count)} فایل" if count else "فایلی نیست")
 
         if self.success_count == 0 and self.error_count == 0 and self.skipped_count == 0:
             self.total_files = count
             if self.stat_total is not None:
-                self.stat_total.configure(text=to_fa(count))
-            if self.status_label is not None:
-                self.status_label.configure(
-                    text=(
-                        f"{to_fa(count)} تصویر آماده تبدیل است"
-                        if count
-                        else "در پوشه ورودی تصویری پیدا نشد"
-                    )
-                )
+                self.stat_total.configure(text=count)
+            self.update_ready_count(len(self.picker.selected))
 
-    def _set_scan_badge(self, text: str) -> None:
-        if self.scan_badge is not None:
-            self.scan_badge.configure(text=text)
+    def update_ready_count(self, count):
+        if self._run_active or self.success_count or self.error_count or self.skipped_count:
+            return
+        if self.status_label is not None:
+            self.status_label.configure(text=msg("{} تصویر آماده تبدیل است", count))
 
     def _reset_results(self) -> None:
         self.total_files = 0
@@ -2143,7 +2126,7 @@ class ProImageConverterApp(ctk.CTk):
         if self.progress_percent is not None:
             self.progress_percent.configure(text="۰٪")
         if self.progress_detail is not None:
-            self.progress_detail.configure(text="۰ از ۰ فایل")
+            self.progress_detail.configure(text="")
         if self.progress_meta is not None:
             self.progress_meta.configure(text="")
         if self.status_label is not None:
@@ -2156,13 +2139,15 @@ class ProImageConverterApp(ctk.CTk):
     def _choose_input_folder(self) -> None:
         current = Path(self.input_var.get()).expanduser()
         selected = filedialog.askdirectory(
-            title="انتخاب پوشه تصاویر",
+            title=translate("انتخاب پوشه تصاویر"),
             initialdir=str(current) if current.is_dir() else None,
         )
         if not selected:
             return
 
         previous_input = self.input_var.get().strip()
+        self.dropped_files = None
+        self.picker.update_files({}, reset=True)
         self.input_var.set(selected)
 
         output_text = self.output_var.get().strip()
@@ -2172,17 +2157,34 @@ class ProImageConverterApp(ctk.CTk):
         elif previous_input and output_text == str(Path(previous_input) / "converted_images"):
             self.output_var.set(str(Path(selected) / "converted_images"))
 
+    def _on_drop(self, event):
+        self.drop_overlay.place_forget()
+        if self._run_active:
+            return REFUSE_DROP
+        extensions = supported_input_extensions()
+        paths = (Path(item) for item in self.tk.splitlist(event.data))
+        files = tuple(dict.fromkeys(p for p in paths if p.suffix.lower() in extensions and p.is_file()))
+        if not files:
+            self._notify_error("تصویری پیدا نشد", "فایل تصویری پشتیبانی‌شده را داخل برنامه بکشید.")
+            return REFUSE_DROP
+        self.dropped_files = files
+        self.picker.update_files(dict.fromkeys(files), reset=True)
+        self.show_settings = False
+        self._layout_panes()
+        self._on_paths_changed()
+        return COPY
+
     def _choose_output_folder(self) -> None:
         current = Path(self.output_var.get()).expanduser()
         selected = filedialog.askdirectory(
-            title="انتخاب پوشه خروجی",
+            title=translate("انتخاب پوشه خروجی"),
             initialdir=str(current) if current.is_dir() else None,
         )
         if selected:
             self.output_var.set(selected)
 
     def _choose_background_color(self) -> None:
-        chosen = colorchooser.askcolor(color=self.background_color, title="انتخاب رنگ پس‌زمینه")
+        chosen = colorchooser.askcolor(color=self.background_color, title=translate("انتخاب رنگ پس‌زمینه"))
         if chosen and chosen[1]:
             self.background_color = chosen[1].upper()
             self._apply_background_button_style()
@@ -2264,7 +2266,7 @@ class ProImageConverterApp(ctk.CTk):
                 self.quality_hint.configure(text="این فرمت تنظیم کیفیت عددی ندارد")
 
         if self.quality_value_label is not None:
-            self.quality_value_label.configure(text=to_fa(round(self.quality_var.get())))
+            self.quality_value_label.configure(text=round(self.quality_var.get()))
 
         if self.bg_button is not None:
             supports_alpha = selected not in ALPHA_UNSUPPORTED
@@ -2275,11 +2277,11 @@ class ProImageConverterApp(ctk.CTk):
                     self.bg_card.grid()
             self.bg_button.configure(state="normal")
             if self.bg_hint is not None and not supports_alpha:
-                self.bg_hint.configure(text=f"شفافیت در {selected} با این رنگ پر می‌شود.")
+                self.bg_hint.configure(text=msg('شفافیت در {} با این رنگ پر می‌شود.', selected))
 
     def _quality_changed(self, value: float) -> None:
         if self.quality_value_label is not None:
-            self.quality_value_label.configure(text=to_fa(round(value)))
+            self.quality_value_label.configure(text=round(value))
 
     def _on_metadata_mode_changed(self, _value: str) -> None:
         self._schedule_settings_save()
@@ -2346,12 +2348,17 @@ class ProImageConverterApp(ctk.CTk):
         input_text = self.input_var.get().strip()
         output_text = self.output_var.get().strip()
 
-        if not input_text:
+        if self.dropped_files is None and not input_text:
             self._notify_error("پوشه ورودی انتخاب نشده", "با دکمه «انتخاب» پوشه تصاویر را مشخص کنید.")
             return None
 
         input_folder = Path(input_text).expanduser()
-        if not input_folder.is_dir():
+        if self.dropped_files:
+            try:
+                input_folder = Path(os.path.commonpath([p.parent for p in self.dropped_files]))
+            except ValueError:  # Different Windows drives
+                input_folder = self.dropped_files[0].parent
+        if self.dropped_files is None and not input_folder.is_dir():
             self._notify_error(
                 "پوشه ورودی پیدا نشد",
                 "مسیر واردشده وجود ندارد یا قابل دسترسی نیست.",
@@ -2404,7 +2411,16 @@ class ProImageConverterApp(ctk.CTk):
             return None
 
         metadata_mode = self.metadata_mode_var.get()
+        pattern = self.pattern_var.get() if self.rename_var.get() else None
+        if pattern is not None:
+            try:
+                output_stem(pattern, Path("photo.jpg"), 1, date.today().year)
+            except ValueError as exc:
+                message = str(exc) if ui.LANGUAGE == "en" else ui.PATTERN_ERRORS.get(str(exc), str(exc))
+                self._notify_error("الگوی نام نامعتبر است", message)
+                return None
         return ConversionOptions(
+            name_pattern=pattern,
             input_folder=input_folder,
             output_folder=output_folder,
             output_format=self.output_format_var.get(),
@@ -2435,15 +2451,22 @@ class ProImageConverterApp(ctk.CTk):
         if options is None:
             return
 
+        if not self._source_ready:
+            self._notify_error("در حال خواندن تصاویر", "پس از به‌روزرسانی فهرست، تبدیل را شروع کنید.")
+            return
+        files = [p for p in self.picker.paths if p in self.picker.selected]
+        if not files:
+            self._notify_error("تصویری انتخاب نشده", "حداقل یک تصویر برای تبدیل انتخاب کنید.")
+            return
         self._save_settings_now()
         self._scan_generation += 1  # ignore results of an in-flight scan
         if self.toast is not None:
             self.toast.hide()
 
         self._reset_results()
-        self.total_files = self.scanned_count
+        self.total_files = len(files)
         if self.stat_total is not None:
-            self.stat_total.configure(text=to_fa(self.scanned_count))
+            self.stat_total.configure(text=len(files))
         if self.progress_detail is not None:
             self.progress_detail.configure(text="در حال شمارش فایل‌ها…")
         if self.status_label is not None:
@@ -2467,12 +2490,12 @@ class ProImageConverterApp(ctk.CTk):
 
         self.worker_thread = threading.Thread(
             target=self._conversion_worker,
-            args=(options,),
+            args=(options, files),
             daemon=True,
         )
         self.worker_thread.start()
 
-    def _conversion_worker(self, options: ConversionOptions) -> None:
+    def _conversion_worker(self, options: ConversionOptions, files: list[Path]) -> None:
         started = time.perf_counter()
         try:
             engine = BatchImageConverter(
@@ -2480,7 +2503,6 @@ class ProImageConverterApp(ctk.CTk):
                 progress_callback=self._queue_progress,
                 cancel_event=self.cancel_event,
             )
-            files = engine.discover_files()
             self.ui_queue.put(("scanned", len(files)))
             results = engine.run(files)
             self.ui_queue.put(
@@ -2566,22 +2588,21 @@ class ProImageConverterApp(ctk.CTk):
             self._pending_fatal = event[1]
 
         elif kind == "scan_done":
-            _, generation, count, error = event
-            self._handle_scan_done(int(generation), int(count), error)
+            _, generation, stamps, error = event
+            self._handle_scan_done(generation, stamps, error)
 
     def _handle_scanned(self, total: int) -> None:
         self.total_files = total
-        self._set_scan_badge(f"{to_fa(total)} فایل" if total else "فایلی نیست")
         if self.stat_total is not None:
-            self.stat_total.configure(text=to_fa(total))
+            self.stat_total.configure(text=total)
         if not total:
             if self.status_label is not None:
                 self.status_label.configure(text="تصویری برای تبدیل پیدا نشد")
             return
         if self.status_label is not None:
-            self.status_label.configure(text=f"در حال تبدیل {to_fa(total)} تصویر…")
+            self.status_label.configure(text=msg('در حال تبدیل {} تصویر…', total))
         if self.progress_detail is not None:
-            self.progress_detail.configure(text=f"۰ از {to_fa(total)} فایل")
+            self.progress_detail.configure(text=msg('۰ از {} فایل', total))
 
     def _flush_progress(self) -> None:
         if self._last_progress is None:
@@ -2590,21 +2611,21 @@ class ProImageConverterApp(ctk.CTk):
         index, total, result = self._last_progress
 
         if self.stat_success is not None:
-            self.stat_success.configure(text=to_fa(self.success_count))
+            self.stat_success.configure(text=self.success_count)
         if self.stat_skipped is not None:
-            self.stat_skipped.configure(text=to_fa(self.skipped_count))
+            self.stat_skipped.configure(text=self.skipped_count)
         if self.stat_error is not None:
-            self.stat_error.configure(text=to_fa(self.error_count))
+            self.stat_error.configure(text=self.error_count)
         if self.stat_total is not None:
-            self.stat_total.configure(text=to_fa(total))
+            self.stat_total.configure(text=total)
 
         progress = index / total if total else 0.0
         if self.progress_bar is not None:
             self.progress_bar.set(progress)
         if self.progress_percent is not None:
-            self.progress_percent.configure(text=f"{to_fa(round(progress * 100))}٪")
+            self.progress_percent.configure(text=msg('{}٪', round(progress * 100)))
         if self.progress_detail is not None:
-            self.progress_detail.configure(text=f"{to_fa(index)} از {to_fa(total)} فایل")
+            self.progress_detail.configure(text=msg('{} از {} فایل', index, total))
 
         elapsed = max(0.01, time.perf_counter() - self._run_started_at)
         speed = index / elapsed
@@ -2612,13 +2633,13 @@ class ProImageConverterApp(ctk.CTk):
             if index < total and speed > 0:
                 remaining = (total - index) / speed
                 self.progress_meta.configure(
-                    text=f"{to_fa(f'{speed:.1f}')} فایل/ثانیه • {format_duration(remaining)} باقی‌مانده"
+                    text=msg('{} فایل/ثانیه • {} باقی‌مانده', round(speed, 1), format_duration(remaining))
                 )
             else:
-                self.progress_meta.configure(text=f"{to_fa(f'{speed:.1f}')} فایل/ثانیه")
+                self.progress_meta.configure(text=msg('{} فایل/ثانیه', round(speed, 1)))
 
         if self.status_label is not None:
-            self.status_label.configure(text=f"در حال تبدیل: {shorten_text(result.source.name, 46)}")
+            self.status_label.configure(text=msg('در حال تبدیل: {}', shorten_text(result.source.name, 46)))
 
     def _finish_run(self, results: list[ConversionResult], cancelled: bool, elapsed: float) -> None:
         self._run_active = False
@@ -2633,13 +2654,13 @@ class ProImageConverterApp(ctk.CTk):
         if cancelled:
             if self.status_label is not None:
                 self.status_label.configure(
-                    text=f"لغو شد • {to_fa(processed)} از {to_fa(self.total_files)} فایل"
+                    text=msg('لغو شد • {} از {} فایل', processed, self.total_files)
                 )
             self._append_log_lines([f"[CANCEL] Processed {processed} file(s) before cancellation."])
             if self.toast is not None:
                 self.toast.show(
                     "عملیات لغو شد",
-                    f"{to_fa(processed)} از {to_fa(self.total_files)} فایل پردازش شد.",
+                    msg('{} از {} فایل پردازش شد.', processed, self.total_files),
                     kind="info",
                     duration=4500,
                 )
@@ -2666,18 +2687,14 @@ class ProImageConverterApp(ctk.CTk):
             self.progress_percent.configure(text="۱۰۰٪")
         if self.progress_detail is not None:
             self.progress_detail.configure(
-                text=f"{to_fa(self.total_files)} از {to_fa(self.total_files)} فایل"
+                text=msg('{} از {} فایل', self.total_files, self.total_files)
             )
         if self.progress_meta is not None:
-            self.progress_meta.configure(text=f"زمان کل: {duration_text}")
+            self.progress_meta.configure(text=msg('زمان کل: {}', duration_text))
 
-        summary = (
-            f"{to_fa(self.success_count)} موفق • "
-            f"{to_fa(self.skipped_count)} ردشده • "
-            f"{to_fa(self.error_count)} خطا"
-        )
+        summary = msg("{} موفق • {} ردشده • {} خطا", self.success_count, self.skipped_count, self.error_count)
         if self.status_label is not None:
-            self.status_label.configure(text=f"پایان • {summary}")
+            self.status_label.configure(text=msg('پایان • {}', summary))
 
         self._append_log_lines(
             [
@@ -2689,21 +2706,21 @@ class ProImageConverterApp(ctk.CTk):
         if self.toast is None:
             return
 
-        open_action = ("باز کردن پوشه", self._open_output_folder)
+        open_action = ("Open Folder", self._open_output_folder)
 
         if self.error_count:
             self.toast.show(
                 "تبدیل با خطا تمام شد",
-                f"{summary} • گزارش را بررسی کنید.",
+                msg('{} • گزارش را بررسی کنید.', summary),
                 kind="warning",
                 action=open_action,
                 duration=8000,
             )
         else:
-            skipped_note = f" • {to_fa(self.skipped_count)} فایل رد شد" if self.skipped_count else ""
+            skipped_note = msg(' • {} فایل رد شد', self.skipped_count) if self.skipped_count else ""
             self.toast.show(
                 "تبدیل کامل شد",
-                f"{to_fa(self.success_count)} تصویر در {duration_text} ذخیره شد{skipped_note}.",
+                msg('{} تصویر در {} ذخیره شد{}.', self.success_count, duration_text, skipped_note),
                 kind="success",
                 action=open_action,
                 duration=6500,
@@ -2713,6 +2730,7 @@ class ProImageConverterApp(ctk.CTk):
 
     def _handle_fatal(self, exc: Exception) -> None:
         self._run_active = False
+        self._schedule_scan()
         self._last_progress = None
         self.start_button.configure(state="normal")
         self.cancel_button.configure(state="disabled")
@@ -2809,13 +2827,14 @@ class ProImageConverterApp(ctk.CTk):
     def on_close(self) -> None:
         if self._run_active:
             if not messagebox.askyesno(
-                "خروج از برنامه",
-                "تبدیل هنوز در حال انجام است. پردازش متوقف و برنامه بسته شود؟",
+                translate("خروج از برنامه"),
+                translate("تبدیل هنوز در حال انجام است. پردازش متوقف و برنامه بسته شود؟"),
             ):
                 return
             self.cancel_event.set()
 
         self._closing = True
+        self.picker.close()
         self._save_settings_now()
 
         for job in (self._poll_job, self._settings_save_job, self._scan_after_job):

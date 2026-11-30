@@ -28,6 +28,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "background_color": "#FFFFFF",
     "theme": "تیره",
     "settings_tab": "خروجی",
+    "language": "en",
+    "rename_enabled": False,
+    "name_pattern": "{name}_{N}",
     "window_geometry": "",
 }
 

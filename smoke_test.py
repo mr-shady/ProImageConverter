@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -120,8 +121,35 @@ def test_settings_persistence() -> None:
                 os.environ["PRO_IMAGE_CONVERTER_CONFIG_DIR"] = previous
 
 
+def test_output_names() -> None:
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        first, second = folder / "alpha.png", folder / "beta.png"
+        for file in (first, second):
+            Image.new("RGB", (8, 8)).save(file)
+        options = ConversionOptions(folder, folder / "out", "PNG", overwrite=True,
+                                    name_pattern="some_name_{Y}*progfx*{N}")
+        engine = BatchImageConverter(options)
+        results = engine.run([second, first])
+        assert [r.source for r in results] == [second, first]
+        assert all(r.success for r in results)
+        assert [r.destination.name for r in results] == [
+            f"some_name_{date.today().year}_progfx_{i}.png" for i in (1, 2)
+        ]
+        options.name_pattern = "same"
+        assert [r.destination.name for r in engine.run([first, second])] == ["same.png", "same-2.png"]
+        options.name_pattern = "{name}_{N}"
+        assert engine.convert_file(second).destination.name == "beta_1.png"
+        for invalid in ("", "{unknown}", "../folder", "CON"):
+            options.name_pattern = invalid
+            assert not engine.convert_file(first).success
+        options.name_pattern = None
+        assert engine.convert_file(first).destination.name == first.name
+
+
 def main() -> None:
     test_basic_conversion()
+    test_output_names()
     test_metadata_stripping()
     test_settings_persistence()
     print("All smoke tests passed.")

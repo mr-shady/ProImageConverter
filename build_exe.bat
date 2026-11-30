@@ -15,7 +15,7 @@ if errorlevel 1 goto build_error
   --name "ProImageConverter" ^
   --icon "assets\app_icon.ico" ^
   --add-data "assets;assets" ^
-  --collect-all customtkinter ^
+  --collect-all customtkinter --collect-all tkinterdnd2 ^
   app.py
 
 if errorlevel 1 goto build_error

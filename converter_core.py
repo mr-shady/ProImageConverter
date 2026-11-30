@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import io
 import os
+import re
+import tempfile
+from datetime import date
 import threading
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Callable
 
 from PIL import Image, ImageColor, ImageOps, ImageSequence, UnidentifiedImageError
@@ -44,7 +47,7 @@ Image.init()
 
 
 APP_NAME = "Pro Image Converter"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 FORMAT_CONFIG = {
     "JPG": {"pil": "JPEG", "ext": ".jpg", "alpha": False, "animated": False},
@@ -103,6 +106,24 @@ def supported_input_extensions() -> set[str]:
     return extensions
 
 
+DEFAULT_NAME_PATTERN = "{name}_{N}"
+_NAME_TOKEN = re.compile(r"\{(Y|N|name)\}")
+
+
+def output_stem(pattern: str, source: Path, index: int, year: int) -> str:
+    """Expand the supported placeholders into a single Windows filename stem."""
+    literal = _NAME_TOKEN.sub("", pattern)
+    if "{" in literal or "}" in literal:
+        raise ValueError("Use only {Y}, {N} and {name} between braces.")
+    if any(ch in '<>:"/\\|?' or ord(ch) < 32 for ch in literal):
+        raise ValueError("The pattern contains an invalid filename character.")
+    values = {"Y": str(year), "N": str(index), "name": source.stem}
+    stem = _NAME_TOKEN.sub(lambda match: values[match[1]], pattern.replace("*", "_")).strip()
+    if not stem or stem.endswith(".") or PureWindowsPath(stem).is_reserved():
+        raise ValueError("Choose a valid, nonempty filename.")
+    return stem
+
+
 @dataclass(slots=True)
 class ConversionOptions:
     input_folder: Path
@@ -121,6 +142,7 @@ class ConversionOptions:
     max_height: int | None = None
     allow_upscale: bool = False
     background_color: str = "#FFFFFF"
+    name_pattern: str | None = None
 
 
 @dataclass(slots=True)
@@ -223,11 +245,14 @@ class BatchImageConverter:
         results: list[ConversionResult] = []
         total = len(files)
 
+        year = date.today().year
+        claimed = set()
+        source_paths = {p.resolve() for p in files} if self.options.name_pattern is not None else set()
         for index, source in enumerate(files, start=1):
             if self.cancel_event.is_set():
                 break
 
-            result = self.convert_file(source)
+            result = self._convert_selected(source, index, year, claimed, source_paths)
             results.append(result)
 
             if self.progress_callback:
@@ -236,8 +261,26 @@ class BatchImageConverter:
         return results
 
     def convert_file(self, source: Path) -> ConversionResult:
+        return self._convert_selected(source, 1, date.today().year, set(), {source.resolve()})
+
+    def _convert_selected(self, source, index, year, claimed, source_paths):
+        if self.options.name_pattern is None:
+            return self._write_file(source, self._build_destination(source))
         try:
-            destination = self._build_destination(source)
+            stem = output_stem(self.options.name_pattern, source, index, year)
+            base = self._build_destination(source, stem)
+            destination = base
+            suffix = 2
+            while destination in claimed or destination.resolve() in source_paths:
+                destination = base.with_name(f"{stem}-{suffix}{base.suffix}")
+                suffix += 1
+            claimed.add(destination)
+            return self._write_file(source, destination)
+        except (ValueError, OSError) as exc:
+            return ConversionResult(source, None, False, message=str(exc))
+
+    def _write_file(self, source: Path, destination: Path) -> ConversionResult:
+        try:
             if destination.exists() and not self.options.overwrite:
                 return ConversionResult(
                     source=source,
@@ -248,10 +291,9 @@ class BatchImageConverter:
                 )
 
             destination.parent.mkdir(parents=True, exist_ok=True)
-            temporary = destination.with_name(f".{destination.stem}.part{destination.suffix}")
-
-            if temporary.exists():
-                temporary.unlink(missing_ok=True)
+            with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=destination.suffix,
+                                             prefix=".pic-", delete=False) as scratch:
+                temporary = Path(scratch.name)
 
             self._convert_to_path(source, temporary)
             os.replace(temporary, destination)
@@ -284,7 +326,7 @@ class BatchImageConverter:
                 message=f"{type(exc).__name__}: {exc}",
             )
 
-    def _build_destination(self, source: Path) -> Path:
+    def _build_destination(self, source: Path, stem: str | None = None) -> Path:
         config = FORMAT_CONFIG[self.options.output_format]
         try:
             relative = source.relative_to(self._input_root)
@@ -296,7 +338,7 @@ class BatchImageConverter:
         else:
             parent = Path()
 
-        return self.options.output_folder / parent / f"{source.stem}{config['ext']}"
+        return self.options.output_folder / parent / f"{stem or source.stem}{config['ext']}"
 
     def _convert_to_path(self, source: Path, destination: Path) -> None:
         suffix = source.suffix.lower()
