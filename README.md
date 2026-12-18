@@ -5,140 +5,95 @@
 <h1 align="center">Pro Image Converter</h1>
 
 <p align="center">
-  <b>Batch-convert whole folders of images — fast, safe, and without freezing.</b><br>
-  مبدل حرفه‌ای و دسته‌ای تصاویر برای ویندوز
+  <b>Native Rust batch image converter for Windows — instant launch, frameless modern UI, and GitHub auto-updates.</b><br>
+  مبدل حرفه‌ای و دسته‌ای تصاویر برای ویندوز (بازنویسی‌شده با Rust)
 </p>
 
 <p align="center">
-  <a href="https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe"><img alt="Download" src="https://img.shields.io/badge/Download-Windows%20x64-2F6FED?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter-Setup.exe"><img alt="Download Installer" src="https://img.shields.io/badge/Installer-Setup.exe-2F6FED?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe"><img alt="Download Portable" src="https://img.shields.io/badge/Portable-Windows%20x64-1F2937?style=for-the-badge&logo=windows&logoColor=white"></a>
   <a href="https://mr-shady.github.io/ProImageConverter/"><img alt="Website" src="https://img.shields.io/badge/Website-mr--shady.github.io-10141C?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.4.0-2F6FED">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-2F6FED">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5B6577">
-  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-5B6577">
+  <img alt="Rust" src="https://img.shields.io/badge/built%20with-Rust-B7410E">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-5B6577">
 </p>
 
 <p align="center">
-  <a href="#-features">Features</a> •
-  <a href="#-formats">Formats</a> •
-  <a href="#-download">Download</a> •
-  <a href="#%EF%B8%8F-run-from-source">Run from source</a> •
-  <a href="#-راهنمای-فارسی">راهنمای فارسی</a>
+  <img src="docs/assets/shots/dark.png" alt="Pro Image Converter 2.0 dark workspace" width="900">
 </p>
 
-<p align="center">
-  <img src="docs/assets/shots/dark.png" alt="Pro Image Converter with a thumbnail gallery and an output filename pattern" width="900">
-</p>
+> **Try it in your browser:** the [GitHub Pages site](https://mr-shady.github.io/ProImageConverter/#playground) includes a quick offline browser converter (WEBP / JPG / PNG).
 
-> **Try it in your browser:** the [website](https://mr-shady.github.io/ProImageConverter/#playground) has a small live converter (WEBP / JPG / PNG) that runs entirely on your machine — nothing is uploaded.
+## ✨ What's new in 2.0.0 (Rust rewrite)
 
----
-
-## New in 1.4.0
-
-Select images in a live folder gallery or drop files into the window. Switch between English (the default) and Persian in the header. Under the folders, enable **Rename output** to set a filename pattern. For example, `some_name_{Y}*progfx*{N}` produces `some_name_2026_progfx_1.webp` for the first WebP output in 2026. Use `{name}` for the original stem. The Help button explains all three placeholders.
-
-## ✨ Features
-
-- **Batch processing** — convert a whole folder (thousands of files) using multiple worker threads; the UI stays responsive and you can cancel at any time.
-- **Subfolders & structure** — optionally scan subfolders and recreate the same folder tree in the output.
-- **Quality & resize** — set compression quality, pick a preset width (1920 / 1280 / 800 / 640) or custom dimensions; aspect ratio is always kept, upscaling is opt-in.
-- **Metadata** — keep EXIF, ICC colour profiles and file timestamps, or strip all metadata for privacy.
-- **Transparency & animation** — choose a background colour for formats without alpha (JPG / BMP / PDF); animated GIF and WEBP stay animated.
-- **Safe writes** — every file is written to a temp file first and then moved into place, so nothing is left half-written; existing files are only overwritten if you allow it.
-- **Modern RTL UI** — dark, light and system themes, floating toasts instead of blocking dialogs, live progress with speed and ETA, auto-saved settings.
-- **Keyboard shortcuts** — `Ctrl+Enter` start · `Esc` cancel · `Ctrl+O` input folder · `Ctrl+Shift+O` output folder · `Ctrl+L` clear log.
+- **Native Rust engine & instant launch** — zero Python runtime overhead; parallel multi-threaded batch conversion powered by `rayon` and SIMD-accelerated `fast_image_resize`, with embedded `Vazirmatn` fonts and UI assets. **~14 MB** release binary (down from ~42 MB).
+- **Custom frameless titlebar (always LTR)** — bespoke window chrome with integrated Minimize, Maximize/Restore, and Close controls, native Windows 11 rounded corners and drop shadow, and edge/corner resizing. Brand stays left and window controls stay right in both English and Persian.
+- **Compact default window** — opens centered at `860×560` on first launch and remembers your resized window dimensions and position automatically.
+- **Slide-over Settings panel** — click the Settings gear icon (or press `Ctrl+,`) to open **Output**, **Process**, **Size**, **App**, and **About** tabs. Language (`English` / `فارسی`), Theme (`Dark` / `Light` / `System`), Worker Threads, Explorer integration, Capabilities, and Shortcuts are all neatly tucked inside Settings.
+- **Live folder watching** — automatically detects added, removed, or modified images in the active input folder without needing manual refreshes.
+- **Rich output filename patterns** — click **Help** next to the rename field to browse clickable tokens with live preview: `{name}`, `{N}`, `{NN}`, `{NNN}`, `{NNNN}`, `{Y}`, `{M}`, `{D}`, `{date}`, `{time}`, `{W}`, `{H}`, `{ext}`, `{fmt}`, `{folder}`, and `*` → `_`.
+- **About & GitHub Releases updater** — checks `mr-shady/ProImageConverter` releases automatically or on demand, downloads the new portable `ProImageConverter.exe` with live progress, verifies its PE header, swaps it in place, and relaunches. Includes quick links to the author's website, GitHub Page, repository, and Telegram.
+- **Portable & Installer builds** — choose either the portable single-file `ProImageConverter.exe` or the Inno Setup installer (`ProImageConverter-Setup.exe`, installing into `C:\Program Files\Pro Image Converter` with optional desktop shortcut and Explorer right-click integration).
+- **Replace original & Explorer right-click Quick Convert** — optionally replace source files in place (deleting the original only after atomic write succeeds, e.g. `image.jpg` → `image.webp`). Toggle **Explorer right-click menu** in **App** settings to select one or multiple images, right-click → **Convert with Pro Image Converter**, and run a compact Quick Convert popup using your saved defaults — showing progress, elapsed time, and space savings, then closing on click or `Esc`.
+- **Pro gallery & workflow** — live search/filter, sort by Name/Size/Date, Invert selection, checkerboard transparency preview, lightbox preview with keyboard navigation (`←`/`→`), collapsible filtered activity log, space-saved badge, taskbar progress bar, and drag-and-drop for both files and folders.
 
 ## 🖼 Screenshots
 
-| Output tab (dark) | Light theme |
+| Workspace (Dark) | Output Settings (Light) |
 | :---: | :---: |
-| ![Output tab, dark theme](docs/assets/shots/dark.png) | ![Light theme](docs/assets/shots/light.png) |
-| **Processing tab** | **Size tab** |
-| ![Processing options](docs/assets/shots/process.png) | ![Resize options](docs/assets/shots/size.png) |
+| ![Workspace dark theme](docs/assets/shots/dark.png) | ![Output settings light theme](docs/assets/shots/light.png) |
+| **Process Tab (Replace Original & EXIF)** | **Size Tab** |
+| ![Process settings](docs/assets/shots/process.png) | ![Resize settings](docs/assets/shots/size.png) |
+| **App Tab (Language, Threads & Context Menu)** | **About & Updates Tab** |
+| ![App settings](docs/assets/shots/app.png) | ![About and GitHub updater](docs/assets/shots/about.png) |
+| **Explorer Right-Click Quick Convert** | |
+| ![Quick Convert popup](docs/assets/shots/quick.png) | |
 
 ## 🗂 Formats
 
 | | Formats |
 | --- | --- |
-| **Output** | WEBP, JPG, PNG, AVIF, HEIC, TIFF, BMP, GIF, ICO, PDF |
-| **Input** | JPG, PNG, WEBP, HEIC, AVIF, TIFF, BMP, GIF, … |
-| **Optional input** | SVG (via CairoSVG) · RAW camera files — DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2 and more (via rawpy) |
+| **Output** | WEBP (static & animated), JPG, PNG, AVIF, TIFF (LZW, multi-page), BMP, GIF (static & animated), ICO (multi-size), PDF (multi-page) |
+| **Input** | JPG, PNG, WEBP, AVIF, TIFF, BMP, GIF, ICO, TGA, PNM, QOI, HDR, DDS, EXR, Farbfeld, **SVG / SVGZ** (via `resvg`) |
+| **Windows WIC input** | HEIC / HEIF / HIF and Camera RAW (DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2, …) when the corresponding Windows codec extensions are installed |
 
-The app detects at runtime which formats your installed libraries can read and write, and only offers those. SVG is input-only: turning pixels into a real vector file is vectorisation, not format conversion.
+## ⌨️ Keyboard shortcuts
 
-## 📥 Download
+`Ctrl+Enter` start · `Esc` cancel / close overlay · `Ctrl+,` settings panel · `Ctrl+O` input folder · `Ctrl+Shift+O` output folder · `Ctrl+L` clear log · `←`/`→` navigate preview modal.
 
-Grab the standalone executable — no Python needed:
+## ⚙️ Build from source
 
-**[⬇ ProImageConverter.exe — v1.4.0, Windows 10/11 x64](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe)**
-
-If Windows SmartScreen warns you, click **More info → Run anyway**.
-
-## ⚙️ Run from source
-
-Requires **Python 3.11+** (tick *Add Python to PATH* when installing).
-
-**Quick way (Windows):** run `install.bat`, then `run.bat`.
-
-**Manual:**
+Requires **Rust (stable)** on Windows 10/11 (WebView2 runtime is built into modern Windows):
 
 ```bash
 git clone https://github.com/mr-shady/ProImageConverter.git
 cd ProImageConverter
-python -m pip install -r requirements.txt
-python app.py
+cargo test
+cargo build --release
 ```
 
-**Optional SVG & RAW support:**
+Or run `build_exe.bat` (outputs `dist\ProImageConverter.exe`, `dist\ProImageConverter-Portable.zip` on gnullvm builds, and `dist\ProImageConverter-Setup.exe` when Inno Setup 6 is installed). Tagged pushes (`v*`) automatically run tests, build both the portable MSVC binary and Inno Setup installer, and publish them to GitHub Releases via [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
-```bash
-python -m pip install -r requirements-optional.txt
-```
+## Settings compatibility
 
-**Build the .exe** (output goes to `dist/`):
-
-```bash
-build_exe.bat
-```
-
-**Engine self-test** (no GUI):
-
-```bash
-python smoke_test.py
-```
+Settings remain stored at `%APPDATA%\ProImageConverter\settings.json`. Legacy v1.x values (including Persian theme/tab names) are migrated automatically.
 
 ---
 
 ## 🇮🇷 راهنمای فارسی
 
-**Pro Image Converter** یک برنامه‌ی دسکتاپ ویندوز برای تبدیل دسته‌ای و سریع تصاویر است که با پایتون و CustomTkinter ساخته شده است.
+**Pro Image Converter 2.0** به‌طور کامل با **Rust** بازنویسی شده است تا روی سیستم‌های ضعیف هم خیلی سریع باز شود و تبدیل گروهی تصاویر را با چند هسته‌ی پردازشی انجام دهد.
 
-- **وب‌سایت:** [mr-shady.github.io/ProImageConverter](https://mr-shady.github.io/ProImageConverter/) (با امکان امتحان آنلاین داخل مرورگر)
-- **دانلود:** [ProImageConverter.exe نسخه‌ی 1.4.0، ویندوز ۶۴ بیتی](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe) — بدون نیاز به نصب پایتون
-
-### قابلیت‌های کلیدی
-
-- **تبدیل گروهی:** پردازش هزاران تصویر یک پوشه با چند رشته‌ی هم‌زمان، بدون قفل‌شدن برنامه و با امکان لغو.
-- **زیرپوشه‌ها:** پردازش اختیاری زیرپوشه‌ها و ساخت خروجی با همان ساختار.
-- **فرمت‌ها:** خروجی WEBP، JPG، PNG، AVIF، HEIC، TIFF، BMP، GIF، ICO و PDF؛ ورودی اختیاری SVG و فایل‌های RAW دوربین.
-- **کیفیت و اندازه:** کیفیت قابل تنظیم و تغییر اندازه با حفظ نسبت تصویر.
-- **متادیتا:** حفظ EXIF، پروفایل رنگ و تاریخ فایل یا حذف کامل آن‌ها.
-- **شفافیت و انیمیشن:** رنگ پس‌زمینه‌ی دلخواه برای JPG/BMP/PDF و حفظ انیمیشن GIF/WEBP.
-- **رابط کاربری مدرن:** تم تیره، روشن و سیستم، اعلان‌های شناور و ذخیره‌ی خودکار تنظیمات.
-
-### اجرا از سورس
-
-1. پایتون ۳.۱۱ یا جدیدتر را نصب کنید (گزینه‌ی `Add Python to PATH` فراموش نشود).
-2. فایل `install.bat` را اجرا کنید.
-3. سپس `run.bat` را اجرا کنید.
-
-راهنمای کامل فارسی، تغییرات نسخه‌های اخیر و رفع خطاهای رایج در [README_FA.md](README_FA.md) است.
-
----
+- نوار عنوان و کنترل‌های پنجره (بستن، بزرگ‌کردن و کوچک‌کردن) اختصاصی، هماهنگ با تم برنامه و حتی در حالت فارسی به‌صورت چپ‌به‌راست هستند.
+- پنجره در اولین اجرا با ابعاد جمع‌وجور `860×560` باز می‌شود و آخرین اندازه و موقعیت دلخواه شما را به خاطر می‌سپارد.
+- اضافه، حذف یا تغییر تصاویر در پوشه‌ی ورودی به‌طور خودکار تشخیص داده می‌شود و لیست بدون نیاز به رفرش دستی به‌روز می‌ماند.
+- تمام تنظیمات (فرمت، کیفیت، اندازه، متادیتا، جایگزینی فایل اصلی، **زبان**، **تم**، تعداد رشته‌ها، **منوی کلیک‌راست ویندوز**، **بخش درباره** و **آپدیت از گیتهاب**) در پنل کشویی کناری از طریق آیکن چرخ‌دنده یا `Ctrl+,` باز می‌شوند.
+- الگوی نام‌گذاری خروجی از متغیرهای متنوع مثل `{name}`, `{N}`, `{NN}`, `{NNN}`, `{NNNN}`, `{Y}`, `{M}`, `{D}`, `{date}`, `{time}`, `{W}`, `{H}`, `{ext}`, `{fmt}` و `{folder}` به همراه پیش‌نمایش زنده پشتیبانی می‌کند.
+- جزئیات کامل فارسی در [README_FA.md](README_FA.md) آمده است.
 
 ## 📄 License
 

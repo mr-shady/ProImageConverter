@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pro Image Converter</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Invisible resize hit areas for frameless window -->
+  <div class="resize-handle rh-n" data-resize="North"></div>
+  <div class="resize-handle rh-s" data-resize="South"></div>
+  <div class="resize-handle rh-e" data-resize="East"></div>
+  <div class="resize-handle rh-w" data-resize="West"></div>
+  <div class="resize-handle rh-ne" data-resize="NorthEast"></div>
+  <div class="resize-handle rh-nw" data-resize="NorthWest"></div>
+  <div class="resize-handle rh-se" data-resize="SouthEast"></div>
+  <div class="resize-handle rh-sw" data-resize="SouthWest"></div>
+
+  <div class="app-shell">
+    <!-- Custom frameless title bar -->
+    <header class="titlebar" id="titlebar">
+      <div class="tb-brand">
+        <img src="/app_icon.png" alt="" class="tb-logo" draggable="false">
+        <span class="tb-title">Pro Image Converter</span>
+        <button type="button" class="tb-version" id="versionBtn" data-no-drag title="Check for updates">
+          <span id="versionText">v2.0.0</span>
+          <span class="update-dot" id="updateDot" hidden></span>
+        </button>
+      </div>
+
+      <div class="tb-spacer"></div>
+
+      <div class="tb-controls" data-no-drag>
+        <button type="button" class="tb-icon-btn" id="openSettingsBtn" aria-label="Settings" title="Settings (Ctrl+,)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+
+        <span class="tb-divider" aria-hidden="true"></span>
+
+        <button type="button" class="win-btn" id="winMinBtn" aria-label="Minimize">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="win-btn" id="winMaxBtn" aria-label="Maximize">
+          <svg id="winMaxIcon" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.1" y="2.1" width="7.8" height="7.8" rx="1" fill="none" stroke="currentColor" stroke-width="1.15"/></svg>
+        </button>
+        <button type="button" class="win-btn win-close" id="winCloseBtn" aria-label="Close">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main workspace -->
+    <main class="workspace">
+      <!-- Source / Output paths & live stats -->
+      <section class="io-card">
+        <div class="io-paths">
+          <div class="io-row">
+            <span class="io-label" data-i18n="inputFolder">Input</span>
+            <button type="button" class="path-pill" id="inputPathBtn" title="Click to copy path">
+              <span class="path-text" id="inputPathText">—</span>
+            </button>
+            <button type="button" class="btn btn-sm" id="browseInputBtn" data-i18n="browse">Browse</button>
+            <button type="button" class="btn btn-sm btn-icon" id="rescanBtn" aria-label="Refresh" title="Refresh folder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
+              </svg>
+            </button>
+          </div>
+          <div class="io-row" id="outputRow">
+            <span class="io-label" data-i18n="outputFolder">Output</span>
+            <button type="button" class="path-pill" id="outputPathBtn" title="Click to copy path">
+              <span class="path-text" id="outputPathText">—</span>
+            </button>
+            <button type="button" class="btn btn-sm" id="browseOutputBtn" data-i18n="browse">Browse</button>
+            <button type="button" class="btn btn-sm btn-icon" id="openOutputSmallBtn" aria-label="Open output folder" title="Open output folder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="stats-grid" aria-live="polite">
+          <div class="stat-item">
+            <span class="stat-value" id="statTotal">0</span>
+            <span class="stat-label" data-i18n="total">Total</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value is-success" id="statSuccess">0</span>
+            <span class="stat-label" data-i18n="done">Done</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value is-skip" id="statSkipped">0</span>
+            <span class="stat-label" data-i18n="skipped">Skipped</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value is-error" id="statError">0</span>
+            <span class="stat-label" data-i18n="errors">Errors</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace toolbar: rename, search, sort, summary chip -->
+      <section class="toolbar-row">
+        <div class="rename-group">
+          <label class="switch switch-sm" title="Rename output files">
+            <input type="checkbox" id="renameToggle">
+            <span class="switch-track"></span>
+          </label>
+          <span class="tb-group-label" data-i18n="renameOutput">Rename</span>
+          <input type="text" id="patternInput" class="input input-mono" placeholder="{name}_{N}" spellcheck="false" autocomplete="off">
+          <button type="button" class="btn btn-sm btn-ghost" id="namingHelpBtn" data-i18n="help">Help</button>
+        </div>
+
+        <div class="toolbar-spacer"></div>
+
+        <button type="button" class="summary-chip" id="summaryChip" title="Open conversion settings">
+          <span id="summaryText">WEBP · Q90 · Original · Keep EXIF</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18l6-6-6-6"/>
+          </svg>
+        </button>
+      </section>
+
+      <!-- Gallery panel -->
+      <section class="gallery-card">
+        <div class="gallery-bar">
+          <div class="gallery-left">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+              </svg>
+              <input type="search" id="searchInput" class="input input-search" data-i18n-placeholder="filterPlaceholder" placeholder="Filter images…">
+            </div>
+            <select id="sortSelect" class="select" aria-label="Sort images">
+              <option value="name" data-i18n="sortName">Name</option>
+              <option value="size" data-i18n="sortSize">Size</option>
+              <option value="date" data-i18n="sortDate">Date</option>
+            </select>
+          </div>
+
+          <div class="gallery-right">
+            <span class="sel-count" id="selectionCount">0 / 0</span>
+            <div class="btn-group">
+              <button type="button" class="btn btn-xs" id="selectAllBtn" data-i18n="all">All</button>
+              <button type="button" class="btn btn-xs" id="selectNoneBtn" data-i18n="none">None</button>
+              <button type="button" class="btn btn-xs" id="selectInvertBtn" data-i18n="invert">Invert</button>
+            </div>
+            <div class="pager">
+              <button type="button" class="btn btn-xs btn-icon" id="prevPageBtn" aria-label="Previous page">‹</button>
+              <span class="page-label" id="pageLabel">1 / 1</span>
+              <button type="button" class="btn btn-xs btn-icon" id="nextPageBtn" aria-label="Next page">›</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="gallery-body" id="galleryBody">
+          <div class="gallery-grid" id="galleryGrid"></div>
+          <div class="empty-state" id="emptyState" hidden>
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="M21 15l-5-5L5 21"/>
+              </svg>
+            </div>
+            <p class="empty-title" id="emptyTitle" data-i18n="emptyTitle">Choose a folder or drop images here</p>
+            <p class="empty-sub" data-i18n="emptySub">Supports JPG, PNG, WEBP, AVIF, TIFF, BMP, GIF, ICO, SVG, and RAW/HEIC via Windows codecs</p>
+            <button type="button" class="btn btn-primary btn-sm" id="emptyBrowseBtn" data-i18n="chooseInputFolder">Choose input folder</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Activity Log drawer -->
+      <section class="log-panel" id="logPanel" hidden>
+        <div class="log-head">
+          <div class="log-head-left">
+            <span class="log-title" data-i18n="processingLog">Activity log</span>
+            <div class="log-filters" id="logFilters">
+              <button type="button" class="chip is-active" data-filter="all" data-i18n="all">All</button>
+              <button type="button" class="chip" data-filter="ok" data-i18n="done">Done</button>
+              <button type="button" class="chip" data-filter="skip" data-i18n="skipped">Skipped</button>
+              <button type="button" class="chip" data-filter="error" data-i18n="errors">Errors</button>
+            </div>
+          </div>
+          <button type="button" class="btn btn-xs btn-ghost" id="clearLogBtn" data-i18n="clear">Clear</button>
+        </div>
+        <div class="log-body" id="logBody"></div>
+      </section>
+    </main>
+
+    <!-- Bottom docked progress & actions bar -->
+    <footer class="action-dock">
+      <div class="progress-wrap">
+        <div class="progress-meta-row">
+          <span class="status-text" id="statusLabel" data-i18n="ready">Ready</span>
+          <div class="progress-right">
+            <span class="savings-badge" id="savingsBadge" hidden></span>
+            <span class="progress-meta" id="progressMeta"></span>
+            <span class="progress-detail" id="progressDetail"></span>
+            <span class="progress-percent" id="progressPercent">0%</span>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+
+      <div class="dock-actions">
+        <button type="button" class="btn btn-ghost btn-log-toggle" id="toggleLogBtn">
+          <span data-i18n="log">Log</span>
+          <span class="log-badge" id="logErrorBadge" hidden>0</span>
+        </button>
+        <button type="button" class="btn btn-outline" id="openOutputBtn" data-i18n="openOutput">Open output</button>
+        <button type="button" class="btn btn-danger-outline" id="cancelBtn" hidden data-i18n="cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-convert" id="startBtn">
+          <span data-i18n="convert">Convert</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Slide-over Settings Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="settings-drawer" id="settingsDrawer" aria-hidden="true" aria-label="Settings">
+    <div class="drawer-head">
+      <div>
+        <h2 class="drawer-title" data-i18n="settingsTitle">Settings</h2>
+        <span class="drawer-sub" data-i18n="autosaved">Autosaved</span>
+      </div>
+      <button type="button" class="icon-close" id="closeSettingsBtn" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <nav class="seg-tabs" id="settingsTabs" role="tablist">
+      <button type="button" role="tab" data-tab="output" class="is-active" data-i18n="tabOutput">Output</button>
+      <button type="button" role="tab" data-tab="process" data-i18n="tabProcess">Process</button>
+      <button type="button" role="tab" data-tab="size" data-i18n="tabSize">Size</button>
+      <button type="button" role="tab" data-tab="app" data-i18n="tabApp">App</button>
+      <button type="button" role="tab" data-tab="about" data-i18n="tabAbout">About</button>
+    </nav>
+
+    <div class="drawer-body">
+      <!-- OUTPUT TAB -->
+      <div class="tab-pane is-active" data-pane="output">
+        <div class="panel-group">
+          <div class="group-title" data-i18n="outputFormat">Output format</div>
+          <div class="format-grid" id="formatGrid"></div>
+          <p class="field-hint" id="formatNote"></p>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-head-row">
+            <span class="card-title" data-i18n="qualityLabel">Quality / compression</span>
+            <span class="quality-badge" id="qualityValue">90</span>
+          </div>
+          <input type="range" id="qualitySlider" min="1" max="100" value="90" class="slider">
+          <div class="preset-row" id="qualityPresets">
+            <button type="button" class="chip" data-q="65">65</button>
+            <button type="button" class="chip" data-q="80">80</button>
+            <button type="button" class="chip" data-q="90">90</button>
+            <button type="button" class="chip" data-q="100">100</button>
+          </div>
+          <p class="field-hint" id="qualityHint"></p>
+        </div>
+
+        <div class="panel-card" id="bgColorCard">
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="transparencyFill">Transparency fill</div>
+              <div class="setting-desc" id="bgHint"></div>
+            </div>
+            <label class="color-picker-wrap">
+              <input type="color" id="bgColorInput" value="#FFFFFF">
+              <span class="color-swatch" id="bgColorLabel">#FFFFFF</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- PROCESS TAB -->
+      <div class="tab-pane" data-pane="process">
+        <div class="panel-card">
+          <div class="card-title" data-i18n="folderStructure">Folder structure</div>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="includeSubfolders">Include subfolders</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="includeSubfoldersToggle"><span class="switch-track"></span></span>
+          </label>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="keepStructure">Keep folder structure</div>
+              <div class="setting-desc" data-i18n="keepStructureHint">Mirror input folders in the output.</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="preserveStructureToggle"><span class="switch-track"></span></span>
+          </label>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-title" data-i18n="metadataTitle">Metadata (EXIF)</div>
+          <div class="seg-control" id="metadataControl">
+            <button type="button" data-val="keep" data-i18n="keep">Keep</button>
+            <button type="button" data-val="strip" data-i18n="stripAll">Remove all</button>
+          </div>
+          <p class="field-hint" data-i18n="metadataHint">Remove EXIF, XMP and color profiles after correcting orientation.</p>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="preserveTimestamps">Preserve timestamps</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="preserveTimestampsToggle"><span class="switch-track"></span></span>
+          </label>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-title" data-i18n="conversionOptions">Conversion options</div>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="keepAnimation">Keep animation</div>
+              <div class="setting-desc" data-i18n="keepAnimationHint">For supported formats such as WebP and GIF.</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="preserveAnimationToggle"><span class="switch-track"></span></span>
+          </label>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="overwriteExisting">Overwrite existing files</div>
+              <div class="setting-desc" data-i18n="overwriteHint">Skip existing files when turned off.</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="overwriteToggle"><span class="switch-track"></span></span>
+          </label>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="replaceOriginal">Replace original files</div>
+              <div class="setting-desc" data-i18n="replaceOriginalHint">Delete the source file after conversion succeeds. Cannot be undone.</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="replaceOriginalToggle"><span class="switch-track"></span></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- SIZE TAB -->
+      <div class="tab-pane" data-pane="size">
+        <div class="panel-card">
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="resizeImages">Resize images</div>
+              <div class="setting-desc" data-i18n="resizeDesc">Fit within bounds and keep the aspect ratio.</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="resizeEnabledToggle"><span class="switch-track"></span></span>
+          </label>
+
+          <div id="resizeControls">
+            <div class="field-label" data-i18n="widthPresets">Width presets</div>
+            <div class="preset-row" id="sizePresets">
+              <button type="button" class="chip" data-w="3840">3840</button>
+              <button type="button" class="chip" data-w="1920">1920</button>
+              <button type="button" class="chip" data-w="1280">1280</button>
+              <button type="button" class="chip" data-w="800">800</button>
+              <button type="button" class="chip" data-w="640">640</button>
+            </div>
+
+            <div class="dim-grid">
+              <div>
+                <label class="field-label" for="maxWidthInput" data-i18n="widthPx">Width (px)</label>
+                <input type="number" min="1" step="1" id="maxWidthInput" class="input input-mono" data-i18n-placeholder="auto" placeholder="Auto">
+              </div>
+              <div>
+                <label class="field-label" for="maxHeightInput" data-i18n="heightPx">Height (px)</label>
+                <input type="number" min="1" step="1" id="maxHeightInput" class="input input-mono" data-i18n-placeholder="auto" placeholder="Auto">
+              </div>
+            </div>
+            <p class="field-hint" data-i18n="resizeHint">Leave one field blank to calculate it automatically.</p>
+
+            <label class="setting-row">
+              <div class="setting-text">
+                <div class="setting-title" data-i18n="allowUpscale">Allow upscaling</div>
+              </div>
+              <span class="switch"><input type="checkbox" id="allowUpscaleToggle"><span class="switch-track"></span></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- APP TAB (Theme, Language, Performance, GitHub Updates, Shortcuts) -->
+      <div class="tab-pane" data-pane="app">
+        <div class="panel-card">
+          <div class="card-title" data-i18n="appearance">Appearance</div>
+          <div class="field-label" data-i18n="theme">Theme</div>
+          <div class="seg-control" id="themeControl">
+            <button type="button" data-val="system" data-i18n="themeSystem">System</button>
+            <button type="button" data-val="light" data-i18n="themeLight">Light</button>
+            <button type="button" data-val="dark" data-i18n="themeDark">Dark</button>
+          </div>
+
+          <div class="field-label" data-i18n="language">Language</div>
+          <div class="seg-control" id="langControl">
+            <button type="button" data-val="en">English</button>
+            <button type="button" data-val="fa">فارسی</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-title" data-i18n="performance">Performance</div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="workerThreads">Worker threads</div>
+              <div class="setting-desc" data-i18n="workerThreadsHint">Lower values keep older PCs responsive during large batches.</div>
+            </div>
+            <select id="workerThreadsSelect" class="select">
+              <option value="0" data-i18n="auto">Auto</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="4">4</option>
+              <option value="6">6</option>
+              <option value="8">8</option>
+              <option value="12">12</option>
+              <option value="16">16</option>
+            </select>
+          </div>
+          <div class="caps-row" id="capsRow"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-title" data-i18n="windowsIntegration">Windows integration</div>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="contextMenuTitle">Explorer right-click menu</div>
+              <div class="setting-desc" data-i18n="contextMenuHint">Right-click images → Convert using your saved settings.</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="contextMenuToggle"><span class="switch-track"></span></span>
+          </label>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-title" data-i18n="shortcutsTitle">Keyboard shortcuts</div>
+          <div class="shortcuts-list">
+            <div><kbd>Ctrl+Enter</kbd><span data-i18n="scConvert">Start conversion</span></div>
+            <div><kbd>Esc</kbd><span data-i18n="scCancel">Cancel / close overlay</span></div>
+            <div><kbd>Ctrl+,</kbd><span data-i18n="scSettings">Toggle settings</span></div>
+            <div><kbd>Ctrl+O</kbd><span data-i18n="scInput">Input folder</span></div>
+            <div><kbd>Ctrl+Shift+O</kbd><span data-i18n="scOutput">Output folder</span></div>
+            <div><kbd>Ctrl+L</kbd><span data-i18n="scClear">Clear log</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABOUT TAB (inspired by Language Flag Pop-Up) -->
+      <div class="tab-pane" data-pane="about">
+        <div class="about-hero">
+          <div class="about-hero-top">
+            <div class="about-icon-frame">
+              <img src="/app_icon.png" alt="Pro Image Converter" draggable="false">
+            </div>
+            <div class="about-identity">
+              <div class="about-name-row">
+                <span class="about-name">Pro Image Converter</span>
+                <span class="ver-pill" id="aboutVersion">v2.0.0</span>
+              </div>
+              <p class="about-tagline" data-i18n="aboutTagline">Fast, native Windows batch image converter — instant launch, zero freezing.</p>
+            </div>
+          </div>
+          <div class="about-stats">
+            <div class="about-stat"><strong class="is-ok">~13 MB</strong><span data-i18n="aboutStatSize">Rust binary</span></div>
+            <div class="about-stat"><strong class="is-accent">Rayon + SIMD</strong><span data-i18n="aboutStatEngine">Native engine</span></div>
+            <div class="about-stat"><strong>MIT</strong><span data-i18n="aboutStatLicense">Open source</span></div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-head-row">
+            <span class="card-title" data-i18n="updatesTitle">Software update</span>
+            <span class="ver-pill" id="updateCurrentBadge">v2.0.0</span>
+          </div>
+          <p class="field-hint" id="updateStatus" data-i18n="updateIdle">Checks GitHub Releases and installs automatically.</p>
+          <div class="update-progress" id="updateProgress" hidden>
+            <div class="progress-track"><div class="progress-fill" id="updateProgressFill"></div></div>
+            <span class="field-hint" id="updateProgressText">0%</span>
+          </div>
+          <div class="update-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="checkUpdateBtn" data-i18n="checkUpdates">Check for updates</button>
+            <button type="button" class="btn btn-sm btn-primary" id="installUpdateBtn" hidden data-i18n="installUpdate">Install &amp; restart</button>
+            <button type="button" class="btn btn-sm btn-outline" id="openReleaseBtn" data-i18n="releasesPage">Releases</button>
+          </div>
+          <label class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title" data-i18n="autoCheckUpdates">Check automatically on start</div>
+            </div>
+            <span class="switch"><input type="checkbox" id="autoUpdateToggle"><span class="switch-track"></span></span>
+          </label>
+        </div>
+
+        <div class="panel-card">
+          <div class="card-title" data-i18n="developerTitle">Developer &amp; links</div>
+          <p class="field-hint" data-i18n="developerCredit">Developed by Reza Nemati · Free &amp; open-source under MIT License.</p>
+          <div class="link-grid">
+            <button type="button" class="link-card" data-url="https://reza-nemati.ir">
+              <span class="link-label" data-i18n="linkWebsite">Website</span>
+              <span class="link-value">reza-nemati.ir</span>
+            </button>
+            <button type="button" class="link-card" data-url="https://mr-shady.github.io/ProImageConverter/">
+              <span class="link-label" data-i18n="linkGhPage">GitHub Page</span>
+              <span class="link-value">mr-shady.github.io</span>
+            </button>
+            <button type="button" class="link-card" data-url="https://github.com/mr-shady/ProImageConverter">
+              <span class="link-label" data-i18n="linkGithub">GitHub</span>
+              <span class="link-value">mr-shady/ProImageConverter</span>
+            </button>
+            <button type="button" class="link-card" data-url="https://t.me/Mr_5hady">
+              <span class="link-label" data-i18n="linkTelegram">Telegram</span>
+              <span class="link-value">@Mr_5hady</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Drag & Drop Overlay -->
+  <div class="drop-overlay" id="dropOverlay" hidden>
+    <div class="drop-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <span data-i18n="dropHere">Drop images or a folder here</span>
+    </div>
+  </div>
+
+  <!-- Lightbox Preview Modal -->
+  <div class="modal-backdrop" id="previewModal" hidden>
+    <div class="modal-card preview-card">
+      <div class="modal-head">
+        <div class="preview-title-wrap">
+          <span class="preview-name" id="previewName"></span>
+          <span class="preview-meta" id="previewMeta"></span>
+        </div>
+        <div class="preview-head-actions">
+          <button type="button" class="btn btn-xs btn-outline" id="previewToggleSelectBtn"></button>
+          <button type="button" class="icon-close" id="closePreviewBtn" aria-label="Close preview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="preview-stage">
+        <button type="button" class="preview-nav prev" id="previewPrevBtn" aria-label="Previous">‹</button>
+        <img id="previewImg" alt="">
+        <button type="button" class="preview-nav next" id="previewNextBtn" aria-label="Next">›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Naming Pattern Help Modal -->
+  <div class="modal-backdrop" id="helpModal" hidden>
+    <div class="modal-card token-modal">
+      <div class="modal-head">
+        <h3 class="drawer-title" data-i18n="namingHelpTitle">Output filename guide</h3>
+        <button type="button" class="icon-close" id="closeHelpBtn" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="token-modal-body">
+        <div class="token-preview-box">
+          <span class="token-preview-label" data-i18n="patternPreview">Preview</span>
+          <code class="token-preview-out" id="patternPreviewOut">photo_1.webp</code>
+        </div>
+        <p class="field-hint" data-i18n="tokenHint">Click any variable to insert it into your filename pattern. Each * becomes an underscore. Duplicates receive -2, -3, etc.</p>
+        <div class="token-grid" id="tokenGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Close Confirmation Modal (when conversion is running) -->
+  <div class="modal-backdrop" id="closeConfirmModal" hidden>
+    <div class="modal-card help-card">
+      <div class="modal-head">
+        <h3 class="drawer-title" data-i18n="exitTitle">Exit application</h3>
+      </div>
+      <p class="help-body" data-i18n="exitConfirm">Stop the current conversion and exit?</p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline" id="cancelCloseBtn" data-i18n="keepRunning">Keep running</button>
+        <button type="button" class="btn btn-sm btn-danger" id="confirmCloseBtn" data-i18n="stopAndExit">Stop &amp; exit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking toast container -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
