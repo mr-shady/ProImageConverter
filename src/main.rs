@@ -547,6 +547,11 @@ fn build_quick_options(files: &[PathBuf], settings: &AppSettings) -> (Conversion
 }
 
 fn run_quick_mode(files: Vec<PathBuf>, settings: AppSettings) {
+    // Explorer evaluates AppliesTo on the primary item in mixed selections, so drop non-images here.
+    let files: Vec<PathBuf> = files.into_iter().filter(|p| is_supported_extension(p)).collect();
+    if files.is_empty() {
+        return;
+    }
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
@@ -750,6 +755,13 @@ fn main() {
                 let code = context_menu::unregister().map(|_| 0).unwrap_or(1);
                 std::process::exit(code);
             }
+            "--com-drop-target" => {
+                let batch = context_menu::receive_drop_target_files();
+                if !batch.is_empty() {
+                    run_quick_mode(batch, load_settings());
+                }
+                return;
+            }
             "--quick-convert" => {
                 let files: Vec<PathBuf> = args[1..].iter().map(PathBuf::from).collect();
                 if files.is_empty() {
@@ -765,6 +777,9 @@ fn main() {
     }
 
     updater::cleanup_old_binary();
+    if let Ok(exe) = env::current_exe() {
+        context_menu::upgrade_if_legacy(&exe);
+    }
 
     let mut settings = load_settings();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();

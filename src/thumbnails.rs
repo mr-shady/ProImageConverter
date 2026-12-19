@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::UNIX_EPOCH;
 
-use crate::converter::render_preview_bytes;
+use crate::converter::{render_preview_bytes, try_read_native_preview};
 
-const MAX_CACHE_ENTRIES: usize = 240;
+const MAX_CACHE_ENTRIES: usize = 600;
 
 #[derive(Hash, PartialEq, Eq, Clone)]
 struct CacheKey {
@@ -77,6 +77,10 @@ impl ThumbnailService {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_nanos())
             .unwrap_or(0);
+
+        if let Some(native) = try_read_native_preview(path, clamped_dim, meta.len()) {
+            return Ok(native);
+        }
 
         let key = CacheKey {
             path: path.to_string_lossy().to_lowercase(),

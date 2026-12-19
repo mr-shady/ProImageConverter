@@ -238,7 +238,7 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
   <header class="top">
     <a class="brand" href="#">
       <img src="assets/app_icon.png" alt="" width="36" height="36">
-      <span>Pro Image Converter <small>v2.0</small></span>
+      <span>Pro Image Converter <small>v2.1</small></span>
     </a>
     <nav aria-label="بخش‌ها">
       <a href="#features">قابلیت‌ها</a>
@@ -263,12 +263,12 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
           <a class="btn" href="https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe">نسخه پرتابل</a>
           <a class="btn" href="#playground">امتحان در مرورگر</a>
         </div>
-        <div class="meta">نسخه‌ی <span class="mono">2.0.0</span> · بازنویسی‌شده با Rust · ویندوز ۱۰ و ۱۱ (۶۴ بیتی) · حدود ۱۴ مگابایت · رایگان و متن‌باز (MIT)</div>
+        <div class="meta">نسخه‌ی <span class="mono">2.1.0</span> · بازنویسی‌شده با Rust · ویندوز ۱۰ و ۱۱ (۶۴ بیتی) · حدود ۱۴ مگابایت · رایگان و متن‌باز (MIT)</div>
       </div>
 
       <div>
         <div class="stage">
-          <div class="badges"><span class="badge">Rust 2.0</span><span class="badge">~14 MB</span><span class="badge">→ WEBP</span></div>
+          <div class="badges"><span class="badge">Rust 2.1</span><span class="badge">~14 MB</span><span class="badge">→ WEBP</span></div>
           <img id="heroShot" src="assets/shots/dark.png" alt="نمای محیط کاری Pro Image Converter 2.0" width="1960" height="1240">
         </div>
         <div class="view-switch" id="heroSwitch">
@@ -358,6 +358,15 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
     <section id="changes">
       <h2>تغییرات نسخه‌ها</h2>
       <div class="features">
+        <article class="feature"><span class="k">2.1.0</span><h3>انکودر رسمی Google libwebp</h3>
+          <p>جایگزینی انکودر WebP قبلی با libwebp (حالت method=2 و حفظ کامل ICC/EXIF/XMP و Q100 بدون افت) برای کاهش واقعی حجم فایل‌های JPG به WebP با سرعت بالا.</p>
+        </article>
+        <article class="feature"><span class="k">2.1.0</span><h3>کلیک‌راست نامحدود و پشتیبانی HEIC</h3>
+          <p>مهاجرت به COM IDropTarget برای انتخاب نامحدود بالای ۱۰۰ فایل و رفع مشکل ناپدیدشدن گزینه‌ی Convert هنگام انتخاب فایل‌های HEIC یا انتخاب ترکیبی.</p>
+        </article>
+        <article class="feature"><span class="k">2.1.0</span><h3>گالری اسکرول‌شونده و تامبنیل سریع‌تر</h3>
+          <p>حذف صفحه‌بندی و نمایش همه‌ی تصاویر با اسکرول روان، سرو مستقیم فرمت‌های بومی و تامبنیل داخلی WIC برای HEIC (حدود ۱۴× سریع‌تر) و اصلاح ارتفاع عکس‌های عمودی در پیش‌نمایش.</p>
+        </article>
         <article class="feature"><span class="k">2.0.0</span><h3>بازنویسی کامل با Rust</h3>
           <p>مهاجرت کامل از پایتون به Rust با اجرای آنی، تبدیل چندرشته‌ای با rayon، تغییر اندازه SIMD، تشخیص خودکار تغییرات پوشه و کاهش حجم فایل اجرایی از ۴۲ به حدود ۱۴ مگابایت.</p>
         </article>

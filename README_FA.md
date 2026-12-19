@@ -1,10 +1,18 @@
-# مبدل حرفه‌ای تصاویر — Pro Image Converter 2.0 (نسخه Rust)
+# مبدل حرفه‌ای تصاویر — Pro Image Converter 2.1 (نسخه Rust)
 
 یک برنامه دسکتاپ سریع و سبک برای ویندوز جهت تبدیل گروهی تصاویر، بازنویسی‌شده از پایه با **Rust** و **WebView2**.
 
 - **وب‌سایت:** [mr-shady.github.io/ProImageConverter](https://mr-shady.github.io/ProImageConverter/)
 - **دانلود نسخه‌ی نصبی (`Setup.exe`):** [ProImageConverter-Setup.exe](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter-Setup.exe)
 - **دانلود نسخه‌ی پرتابل (تک‌فایل):** [ProImageConverter.exe](https://github.com/mr-shady/ProImageConverter/releases/latest/download/ProImageConverter.exe)
+
+## تازه‌های نسخه ۲.۱
+
+- **انکودر رسمی `libwebp` گوگل (`method=2`):** جایگزینی انکودر ساده‌ی قبلی برای کاهش واقعی حجم خروجی WebP (با حفظ متادیتا `ICCP`/`EXIF`/`XMP` و حالت بدون افت کیفیت Q100) همراه با سرعت انکود بالا.
+- **پشتیبانی نامحدود از تعداد فایل در کلیک‌راست:** مهاجرت از دستور ثابت رجیستری (محدود به ۱۰۰ فایل) به سرویس COM `IDropTarget` تا انتخاب بالای ۱۰۰ یا حتی چندصد عکس همگی یک‌جا پردازش شوند.
+- **رفع مشکل منوی کلیک‌راست روی `.heic` و انتخاب ترکیبی:** ثبت در `HKCU\Software\Classes\*\shell` با فیلتر `AppliesTo` شامل `System.Kind:=picture` و پسوندهای `.heic`/`.heif`/`.hif`/`.avif`/`.webp`/SVG/RAW؛ فایل‌های غیرتصویری مخفی می‌مانند و در حالت تبدیل سریع هم فیلتر می‌شوند.
+- **گالری یکپارچه و اسکرول‌شونده (بدون صفحه‌بندی):** نمایش همه‌ی تصاویر در یک صفحه با `content-visibility: auto` و `loading="lazy"`؛ تغییر تیک انتخاب‌ها دیگر تامبنیل‌های لودشده را دوباره بارگذاری نمی‌کند.
+- **نمایش بسیار سریع‌تر تامبنیل‌ها و اصلاح پیش‌نمایش عمودی:** سرو مستقیم فرمت‌های بومی WebView2 بدون بازکدگذاری، استفاده از تامبنیل داخلی WIC برای `.heic`/RAW (حدود ۱۴ برابر سریع‌تر)، افزایش کش به ۶۰۰ تصویر، و مهار کامل ارتفاع عکس‌های عمودی داخل مودال Lightbox.
 
 ## ویژگی‌های نسخه ۲.۰
 
@@ -64,7 +72,7 @@ cargo build --release
 
 تنظیمات در مسیر قبلی `%APPDATA%\ProImageConverter\settings.json` ذخیره می‌شوند و مقادیر نسخه ۱.x به‌طور خودکار با نسخه ۲.۰ سازگار می‌شوند.
 
-برای انتشار خودکار در GitHub Releases کافی است یک تگ با پیشوند `v` (مثلاً `v2.0.0`) پوش کنید تا ورکفلوی `.github/workflows/release.yml` تست‌ها را اجرا کند و هم `ProImageConverter.exe` (پرتابل) و هم `ProImageConverter-Setup.exe` (نصبی) را منتشر کند.
+برای انتشار خودکار در GitHub Releases کافی است یک تگ با پیشوند `v` (مثلاً `v2.1.0`) پوش کنید تا ورکفلوی `.github/workflows/release.yml` تست‌ها را اجرا کند و هم `ProImageConverter.exe` (پرتابل) و هم `ProImageConverter-Setup.exe` (نصبی) را منتشر کند.
 
 ## مجوز
 

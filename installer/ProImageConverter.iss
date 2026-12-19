@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8D4F63C2-9A51-4B83-B7C9-3E8A4E2A11B0}
 AppName=Pro Image Converter
-AppVersion=2.0.0
+AppVersion=2.1.0
 AppPublisher=Reza Nemati
 AppPublisherURL=https://reza-nemati.ir
 AppSupportURL=https://github.com/mr-shady/ProImageConverter

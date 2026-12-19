@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-2F6FED">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.1.0-2F6FED">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5B6577">
   <img alt="Rust" src="https://img.shields.io/badge/built%20with-Rust-B7410E">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-5B6577">
@@ -28,7 +28,15 @@
 
 > **Try it in your browser:** the [GitHub Pages site](https://mr-shady.github.io/ProImageConverter/#playground) includes a quick offline browser converter (WEBP / JPG / PNG).
 
-## ✨ What's new in 2.0.0 (Rust rewrite)
+## ✨ What's new in 2.1.0
+
+- **Google `libwebp` encoder (`method=2`)** — replaces pure-Rust DC-only VP8 encoding with official `libwebp` (preserving `VP8X`/`ICCP`/`EXIF`/`XMP` chunks and lossless Q100 mode), fixing inflated JPG → WebP sizes (e.g. Q90 dropped from `+18.5%` to `-41.4%` on sample photos) while keeping encoding fast.
+- **Unlimited Explorer right-click selections** — migrated from static registry commands (capped at 100 files by Windows) to an out-of-process COM `LocalServer32` + `IDropTarget` handler.
+- **`.heic` & mixed-selection context menu fix** — switched to `HKCU\Software\Classes\*\shell` with `AppliesTo` (`System.Kind:=picture` plus `.heic`/`.heif`/`.hif`/`.avif`/`.webp` and RAW/vector types), so selecting `.heic` alone or mixed with `.jpg` always shows **Convert with Pro Image Converter**, while non-images stay hidden and are filtered out safely.
+- **Continuous scrollable gallery (no pagination)** — shows all images in one smooth scrollable grid using `content-visibility: auto` and lazy image decoding; toggling checkboxes or Select All/None/Invert never reloads loaded thumbnails.
+- **Much faster thumbnail loading & fixed vertical lightbox** — serves WebView2-native formats directly without re-encoding, uses WIC embedded thumbnails / scalers for `.heic`/RAW (~14× faster), expands thumbnail cache to 600 entries, and constrains vertical images cleanly inside the preview modal.
+
+## What was in 2.0.0 (Rust rewrite)
 
 - **Native Rust engine & instant launch** — zero Python runtime overhead; parallel multi-threaded batch conversion powered by `rayon` and SIMD-accelerated `fast_image_resize`, with embedded `Vazirmatn` fonts and UI assets. **~14 MB** release binary (down from ~42 MB).
 - **Custom frameless titlebar (always LTR)** — bespoke window chrome with integrated Minimize, Maximize/Restore, and Close controls, native Windows 11 rounded corners and drop shadow, and edge/corner resizing. Brand stays left and window controls stay right in both English and Persian.
@@ -86,7 +94,9 @@ Settings remain stored at `%APPDATA%\ProImageConverter\settings.json`. Legacy v1
 
 ## 🇮🇷 راهنمای فارسی
 
-**Pro Image Converter 2.0** به‌طور کامل با **Rust** بازنویسی شده است تا روی سیستم‌های ضعیف هم خیلی سریع باز شود و تبدیل گروهی تصاویر را با چند هسته‌ی پردازشی انجام دهد.
+**Pro Image Converter 2.1** به‌طور کامل با **Rust** بازنویسی شده است تا روی سیستم‌های ضعیف هم خیلی سریع باز شود و تبدیل گروهی تصاویر را با چند هسته‌ی پردازشی انجام دهد.
+
+- در نسخه `2.1.0`: انکودر رسمی `libwebp` گوگل (حجم واقعی و کوچک‌تر برای WebP با `method=2`)، پشتیبانی نامحدود از تعداد فایل‌ها در منوی کلیک‌راست (COM `IDropTarget`)، نمایش صحیح منوی کلیک‌راست روی فایل‌های `.heic` و انتخاب‌های ترکیبی، حذف صفحه‌بندی و اسکرول یکپارچه با بارگذاری سریع تامبنیل‌ها، و اصلاح بیرون‌زدن عکس‌های عمودی در پیش‌نمایش.
 
 - نوار عنوان و کنترل‌های پنجره (بستن، بزرگ‌کردن و کوچک‌کردن) اختصاصی، هماهنگ با تم برنامه و حتی در حالت فارسی به‌صورت چپ‌به‌راست هستند.
 - پنجره در اولین اجرا با ابعاد جمع‌وجور `860×560` باز می‌شود و آخرین اندازه و موقعیت دلخواه شما را به خاطر می‌سپارد.

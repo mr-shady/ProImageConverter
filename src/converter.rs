@@ -17,7 +17,7 @@ use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
 use image::{AnimationDecoder, DynamicImage, ExtendedColorType, ImageEncoder, RgbaImage};
-use image_webp::{ColorType as WebpColorType, EncoderParams as WebpParams, WebPDecoder, WebPEncoder};
+use image_webp::WebPDecoder;
 use img_parts::jpeg::Jpeg;
 use img_parts::png::Png;
 use img_parts::riff::{RiffChunk, RiffContent};
@@ -932,39 +932,146 @@ fn encode_webp_static(
     quality: u8,
     meta: Option<&ImageMetadata>,
 ) -> Result<Vec<u8>, String> {
-    let mut buf = Vec::new();
-    let mut params = WebpParams::default();
-    if quality < 100 {
-        params.use_lossy = true;
-        params.lossy_quality = quality;
+    let w = i32::try_from(img.width()).map_err(|_| "Image width exceeds WebP limits.".to_string())?;
+    let h = i32::try_from(img.height()).map_err(|_| "Image height exceeds WebP limits.".to_string())?;
+    if w <= 0 || h <= 0 || w > 16383 || h > 16383 {
+        return Err("WebP dimensions must be between 1x1 and 16383x16383.".into());
     }
 
-    let mut encoder = WebPEncoder::new(&mut buf);
-    encoder.set_params(params);
-    if let Some(m) = meta {
-        if let Some(ref icc) = m.icc {
-            encoder.set_icc_profile(icc.clone());
-        }
-        if let Some(ref exif) = m.exif {
-            encoder.set_exif_metadata(exif.clone());
-        }
-        if let Some(ref xmp) = m.xmp {
-            encoder.set_xmp_metadata(xmp.clone());
-        }
-    }
-
-    if img.color().has_alpha() {
-        let rgba = img.to_rgba8();
-        encoder
-            .encode(rgba.as_raw(), rgba.width(), rgba.height(), WebpColorType::Rgba8)
-            .map_err(|e| format!("WebP encode error: {e}"))?;
+    let has_alpha = img.color().has_alpha();
+    let lossless = quality >= 100;
+    let raw_pixels = if has_alpha {
+        img.to_rgba8().into_raw()
     } else {
-        let rgb = img.to_rgb8();
-        encoder
-            .encode(rgb.as_raw(), rgb.width(), rgb.height(), WebpColorType::Rgb8)
-            .map_err(|e| format!("WebP encode error: {e}"))?;
+        img.to_rgb8().into_raw()
+    };
+
+    // Use Google's libwebp encoder with method=2 so batch speed stays fast while matching Chrome/Pillow quality ratios.
+    let encoded = unsafe {
+        let mut config = libwebp_sys::WebPConfig::new_with_preset(
+            libwebp_sys::WebPPreset::WEBP_PRESET_DEFAULT,
+            quality as f32,
+        )
+        .map_err(|_| "WebP config init failed.".to_string())?;
+        if lossless {
+            if libwebp_sys::WebPConfigLosslessPreset(&mut config, 2) == 0 {
+                return Err("WebP lossless config failed.".into());
+            }
+        } else {
+            config.method = 2;
+        }
+        config.thread_level = 0; // Parallelism is handled across files by rayon.
+        if libwebp_sys::WebPValidateConfig(&config) == 0 {
+            return Err("Invalid WebP encoder configuration.".into());
+        }
+
+        let mut picture = libwebp_sys::WebPPicture::new()
+            .map_err(|_| "WebP picture init failed.".to_string())?;
+        picture.width = w;
+        picture.height = h;
+        picture.use_argb = if lossless { 1 } else { 0 };
+
+        let imported = if has_alpha {
+            libwebp_sys::WebPPictureImportRGBA(&mut picture, raw_pixels.as_ptr(), w * 4)
+        } else {
+            libwebp_sys::WebPPictureImportRGB(&mut picture, raw_pixels.as_ptr(), w * 3)
+        };
+        if imported == 0 {
+            libwebp_sys::WebPPictureFree(&mut picture);
+            return Err("WebP pixel import failed.".into());
+        }
+
+        let mut writer = std::mem::zeroed::<libwebp_sys::WebPMemoryWriter>();
+        libwebp_sys::WebPMemoryWriterInit(&mut writer);
+        picture.writer = Some(libwebp_sys::WebPMemoryWrite);
+        picture.custom_ptr = &mut writer as *mut _ as *mut core::ffi::c_void;
+
+        let ok = libwebp_sys::WebPEncode(&config, &mut picture);
+        let result: Result<Vec<u8>, String> =
+            if ok != 0 && !writer.mem.is_null() && writer.size > 0 {
+            Ok(std::slice::from_raw_parts(writer.mem, writer.size).to_vec())
+        } else {
+            Err("WebP encode error.".into())
+        };
+        libwebp_sys::WebPMemoryWriterClear(&mut writer);
+        libwebp_sys::WebPPictureFree(&mut picture);
+        result?
+    };
+
+    if let Some(m) = meta {
+        if m.icc.is_some() || m.exif.is_some() || m.xmp.is_some() {
+            return mux_webp_metadata(&encoded, img.width(), img.height(), m);
+        }
     }
-    Ok(buf)
+    Ok(encoded)
+}
+
+fn mux_webp_metadata(
+    raw_webp: &[u8],
+    width: u32,
+    height: u32,
+    meta: &ImageMetadata,
+) -> Result<Vec<u8>, String> {
+    let parsed = WebP::from_bytes(Bytes::copy_from_slice(raw_webp))
+        .map_err(|e| format!("WebP mux error: {e}"))?;
+
+    let alph = parsed.chunk_by_id(*b"ALPH").and_then(riff_data);
+    let vp8 = parsed.chunk_by_id(*b"VP8 ").and_then(riff_data);
+    let vp8l = parsed.chunk_by_id(*b"VP8L").and_then(riff_data);
+    let has_alpha_flag = parsed
+        .chunk_by_id(*b"VP8X")
+        .and_then(riff_data)
+        .and_then(|d| d.first().copied())
+        .map(|f| (f & 0x10) != 0)
+        .unwrap_or(alph.is_some());
+
+    let mut flags: u8 = 0;
+    if meta.icc.is_some() {
+        flags |= 0x20;
+    }
+    if has_alpha_flag || alph.is_some() {
+        flags |= 0x10;
+    }
+    if meta.exif.is_some() {
+        flags |= 0x08;
+    }
+    if meta.xmp.is_some() {
+        flags |= 0x04;
+    }
+
+    let mut body = Vec::new();
+    let mut vp8x = [0u8; 10];
+    vp8x[0] = flags;
+    vp8x[4..7].copy_from_slice(&(width.max(1) - 1).to_le_bytes()[..3]);
+    vp8x[7..10].copy_from_slice(&(height.max(1) - 1).to_le_bytes()[..3]);
+    write_riff_chunk(&mut body, b"VP8X", &vp8x);
+
+    if let Some(ref icc) = meta.icc {
+        write_riff_chunk(&mut body, b"ICCP", icc);
+    }
+    if let Some(data) = alph {
+        write_riff_chunk(&mut body, b"ALPH", data);
+    }
+    if let Some(data) = vp8 {
+        write_riff_chunk(&mut body, b"VP8 ", data);
+    } else if let Some(data) = vp8l {
+        write_riff_chunk(&mut body, b"VP8L", data);
+    } else {
+        return Err("Missing WebP image payload chunk.".into());
+    }
+    if let Some(ref exif) = meta.exif {
+        write_riff_chunk(&mut body, b"EXIF", exif);
+    }
+    if let Some(ref xmp) = meta.xmp {
+        write_riff_chunk(&mut body, b"XMP ", xmp);
+    }
+
+    let mut out = Vec::with_capacity(body.len() + 12);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&((body.len() + 4) as u32).to_le_bytes());
+    out.extend_from_slice(b"WEBP");
+    out.extend_from_slice(&body);
+    Ok(out)
 }
 
 fn write_riff_chunk(out: &mut Vec<u8>, id: &[u8; 4], payload: &[u8]) {
@@ -1876,18 +1983,48 @@ pub fn inspect_image(path: &Path) -> Result<ImageInspect, String> {
     })
 }
 
+/// Serve WebView2-native formats directly without decode/resize/re-encode for instant gallery display.
+pub fn try_read_native_preview(path: &Path, max_dim: u32, file_size: u64) -> Option<(Vec<u8>, &'static str)> {
+    let limit = if max_dim <= 260 { 2_500_000 } else { 12_000_000 };
+    if file_size == 0 || file_size > limit {
+        return None;
+    }
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    };
+    fs::read(path).ok().map(|bytes| (bytes, mime))
+}
+
 /// Generate a thumbnail or preview encoded as PNG/JPEG bytes (fast resize + EXIF orientation applied).
 pub fn render_preview_bytes(path: &Path, max_dim: u32) -> Result<(Vec<u8>, &'static str), String> {
-    let (mut frames, meta) = decode_source(path, false, OutputFormat::Png)?;
-    let first = frames.remove(0);
-    let oriented = apply_orientation(first.image, meta.orientation);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let (oriented, is_wic_scaled) =
+        if RAW_EXTENSIONS.contains(&ext.as_str()) || matches!(ext.as_str(), "heic" | "heif" | "hif") {
+            (wic::decode_with_wic_scaled(path, max_dim)?, true)
+        } else {
+            let (mut frames, meta) = decode_source(path, false, OutputFormat::Png)?;
+            let first = frames.remove(0);
+            (apply_orientation(first.image, meta.orientation), false)
+        };
     let src_w = oriented.width().max(1);
     let src_h = oriented.height().max(1);
     let scale = (max_dim as f64 / src_w.max(src_h) as f64).min(1.0);
     let dst_w = ((src_w as f64 * scale).round() as u32).max(1);
     let dst_h = ((src_h as f64 * scale).round() as u32).max(1);
 
-    let resized = if dst_w == src_w && dst_h == src_h {
+    let resized = if is_wic_scaled || (dst_w == src_w && dst_h == src_h) {
         oriented
     } else {
         let has_alpha = oriented.color().has_alpha();
@@ -2231,5 +2368,39 @@ mod tests {
         assert!(r3[0].skipped);
         assert!(jpg_path.exists());
         assert!(webp_path.exists());
+    }
+
+    #[test]
+    fn webp_libwebp_preserves_metadata_and_handles_lossless() {
+        let mut rgb = image::RgbImage::new(256, 192);
+        for (x, y, px) in rgb.enumerate_pixels_mut() {
+            *px = image::Rgb([
+                ((x * 2) % 255) as u8,
+                ((y * 3) % 255) as u8,
+                (((x ^ y) * 5) % 255) as u8,
+            ]);
+        }
+        let img = DynamicImage::ImageRgb8(rgb);
+        let meta = ImageMetadata {
+            orientation: 1,
+            icc: Some(b"TEST_ICC_PROFILE".to_vec()),
+            exif: Some(b"Exif\0\0II*\0\x08\0\0\0\0\0".to_vec()),
+            xmp: Some(b"<x:xmpmeta/>".to_vec()),
+        };
+
+        let lossy_with_meta = encode_webp_static(&img, 90, Some(&meta)).unwrap();
+        let parsed = WebP::from_bytes(Bytes::from(lossy_with_meta.clone())).unwrap();
+        assert!(parsed.has_chunk(*b"VP8 "));
+        assert!(parsed.has_chunk(*b"ICCP"));
+        assert!(parsed.has_chunk(*b"EXIF"));
+        assert!(parsed.has_chunk(*b"XMP "));
+
+        let lossless = encode_webp_static(&img, 100, Some(&meta)).unwrap();
+        let parsed_lossless = WebP::from_bytes(Bytes::from(lossless)).unwrap();
+        assert!(parsed_lossless.has_chunk(*b"VP8L"));
+        assert!(parsed_lossless.has_chunk(*b"EXIF"));
+
+        let decoded = image::load_from_memory(&lossy_with_meta).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (256, 192));
     }
 }

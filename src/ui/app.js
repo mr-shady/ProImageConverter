@@ -396,7 +396,7 @@
   const $ = (id) => document.getElementById(id);
 
   const state = {
-    version: "2.0.0",
+    version: "2.1.0",
     settings: {
       input_folder: "",
       output_folder: "",
@@ -431,8 +431,6 @@
     selected: new Set(),
     droppedMode: false,
     filterText: "",
-    page: 0,
-    pageSize: 24,
     runActive: false,
     settingsOpen: false,
     logOpen: false,
@@ -915,14 +913,7 @@
     if (persist) scheduleSave();
   }
 
-  function computePageSize() {
-    const body = $("galleryBody");
-    const w = Math.max(300, body.clientWidth - 24);
-    const h = Math.max(200, body.clientHeight - 24);
-    const cols = Math.max(2, Math.floor((w + 10) / 146));
-    const rows = Math.max(2, Math.ceil((h + 10) / 142) + 1);
-    return Math.min(60, Math.max(12, cols * rows));
-  }
+  const CHECK_SVG = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3l2.5 2.5 5.1-5.4"/></svg>';
 
   function applyFilterAndSort() {
     const q = state.filterText.trim().toLowerCase();
@@ -964,38 +955,38 @@
     }
   }
 
+  function updateTileChecks() {
+    $("galleryGrid").querySelectorAll(".tile").forEach((tile) => {
+      const checked = state.selected.has(tile.dataset.path);
+      tile.classList.toggle("is-selected", checked);
+      const btn = tile.querySelector(".tile-check");
+      if (btn) {
+        btn.classList.toggle("is-checked", checked);
+        btn.innerHTML = checked ? CHECK_SVG : "";
+      }
+    });
+    updateSelectionUI();
+  }
+
   function renderGallery() {
     applyFilterAndSort();
-    state.pageSize = computePageSize();
-    const total = state.filtered.length;
-    const pages = Math.max(1, Math.ceil(total / state.pageSize));
-    state.page = Math.min(Math.max(0, state.page), pages - 1);
-
-    $("pageLabel").textContent = `${state.page + 1} / ${pages}`;
-    $("prevPageBtn").disabled = state.page === 0;
-    $("nextPageBtn").disabled = state.page + 1 >= pages;
-
     const grid = $("galleryGrid");
     grid.textContent = "";
     renderEmptyState();
     updateSelectionUI();
 
-    const start = state.page * state.pageSize;
-    const slice = state.filtered.slice(start, start + state.pageSize);
     const frag = document.createDocumentFragment();
-
-    slice.forEach((file, idx) => {
+    state.filtered.forEach((file, idx) => {
       const checked = state.selected.has(file.path);
       const tile = document.createElement("div");
       tile.className = `tile${checked ? " is-selected" : ""}`;
+      tile.dataset.path = file.path;
 
       const checkBtn = document.createElement("button");
       checkBtn.type = "button";
       checkBtn.className = `tile-check${checked ? " is-checked" : ""}`;
       checkBtn.setAttribute("aria-label", file.name);
-      checkBtn.innerHTML = checked
-        ? '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3l2.5 2.5 5.1-5.4"/></svg>'
-        : "";
+      checkBtn.innerHTML = checked ? CHECK_SVG : "";
       checkBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (state.selected.has(file.path)) state.selected.delete(file.path);
@@ -1003,9 +994,7 @@
         const nowChecked = state.selected.has(file.path);
         tile.classList.toggle("is-selected", nowChecked);
         checkBtn.classList.toggle("is-checked", nowChecked);
-        checkBtn.innerHTML = nowChecked
-          ? '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3l2.5 2.5 5.1-5.4"/></svg>'
-          : "";
+        checkBtn.innerHTML = nowChecked ? CHECK_SVG : "";
         updateSelectionUI();
       });
 
@@ -1013,6 +1002,7 @@
       thumbBtn.type = "button";
       thumbBtn.className = "tile-thumb";
       const img = document.createElement("img");
+      img.loading = "lazy";
       img.decoding = "async";
       img.alt = file.name;
       img.src = `/thumb?path=${encodeURIComponent(file.path)}&size=220&v=${file.size}-${file.modified_ns || 0}`;
@@ -1033,7 +1023,7 @@
         thumbBtn.appendChild(ext);
       }
 
-      thumbBtn.addEventListener("click", () => openPreview(start + idx));
+      thumbBtn.addEventListener("click", () => openPreview(idx));
 
       const foot = document.createElement("div");
       foot.className = "tile-foot";
@@ -1228,7 +1218,7 @@
 
     switch (ev.type) {
       case "init": {
-        state.version = ev.version || "2.0.0";
+        state.version = ev.version || "2.1.0";
         state.settings = { ...state.settings, ...(ev.settings || {}) };
         if (!state.settings.input_folder) state.settings.input_folder = ev.defaultInput || "";
         if (!state.settings.output_folder) state.settings.output_folder = ev.defaultOutput || "";
@@ -1255,7 +1245,7 @@
             state.settings.output_folder = `${ev.path}\\converted_images`;
           }
           state.selected.clear();
-          state.page = 0;
+          $("galleryBody").scrollTop = 0;
           updatePathsUI();
           updateStats(0, 0, 0, 0);
           scheduleSave();
@@ -1278,7 +1268,7 @@
         if (ev.dropped) {
           state.droppedMode = true;
           state.selected = new Set((ev.files || []).map((f) => f.path));
-          state.page = 0;
+          $("galleryBody").scrollTop = 0;
           updatePathsUI();
         } else {
           state.droppedMode = false;
@@ -1533,32 +1523,30 @@
     // Gallery controls
     $("searchInput").addEventListener("input", (e) => {
       state.filterText = e.target.value;
-      state.page = 0;
+      $("galleryBody").scrollTop = 0;
       renderGallery();
     });
     $("sortSelect").addEventListener("change", (e) => {
       state.settings.sort_by = e.target.value;
-      state.page = 0;
+      $("galleryBody").scrollTop = 0;
       scheduleSave();
       renderGallery();
     });
     $("selectAllBtn").addEventListener("click", () => {
       state.filtered.forEach((f) => state.selected.add(f.path));
-      renderGallery();
+      updateTileChecks();
     });
     $("selectNoneBtn").addEventListener("click", () => {
       state.filtered.forEach((f) => state.selected.delete(f.path));
-      renderGallery();
+      updateTileChecks();
     });
     $("selectInvertBtn").addEventListener("click", () => {
       state.filtered.forEach((f) => {
         if (state.selected.has(f.path)) state.selected.delete(f.path);
         else state.selected.add(f.path);
       });
-      renderGallery();
+      updateTileChecks();
     });
-    $("prevPageBtn").addEventListener("click", () => { state.page--; renderGallery(); });
-    $("nextPageBtn").addEventListener("click", () => { state.page++; renderGallery(); });
 
     // Output tab settings
     $("qualitySlider").addEventListener("input", (e) => {
@@ -1757,23 +1745,12 @@
       if (state.selected.has(file.path)) state.selected.delete(file.path);
       else state.selected.add(file.path);
       updatePreviewButtons();
-      renderGallery();
+      updateTileChecks();
     });
 
     // System color scheme listener
     window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
       if (state.settings.theme === "system") applyTheme();
-    });
-
-    // Responsive gallery paging on resize
-    let resizeDebounce;
-    window.addEventListener("resize", () => {
-      clearTimeout(resizeDebounce);
-      resizeDebounce = setTimeout(() => {
-        if (state.files.length > 0 && computePageSize() !== state.pageSize) {
-          renderGallery();
-        }
-      }, 150);
     });
 
     // Keyboard shortcuts

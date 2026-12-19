@@ -11,7 +11,8 @@ mod imp {
     use windows::Win32::Foundation::GENERIC_ACCESS_RIGHTS;
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_ContainerFormatHeif, GUID_WICPixelFormat32bppRGBA,
-        IWICImagingFactory, WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
+        IWICBitmapSource, IWICImagingFactory, WICBitmapInterpolationModeFant,
+        WICBitmapInterpolationModeLinear, WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
     };
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
@@ -68,27 +69,8 @@ mod imp {
         }
     }
 
-    pub fn decode_with_wic(path: &Path) -> Result<DynamicImage, String> {
-        let _com = ComGuard::init();
-        let factory: IWICImagingFactory =
-            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
-                .map_err(|e| format!("WIC init failed: {e}"))?;
-
-        let wide_path = HSTRING::from(path.as_os_str());
-        let decoder = unsafe {
-            factory.CreateDecoderFromFilename(
-                &wide_path,
-                None,
-                GENERIC_READ_FLAG,
-                WICDecodeMetadataCacheOnDemand,
-            )
-        }
-        .map_err(|e| format!("WIC could not open image: {e}"))?;
-
-        let frame = unsafe { decoder.GetFrame(0) }
-            .map_err(|e| format!("WIC could not read frame: {e}"))?;
-
-        let rgba_source = unsafe { WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame) }
+    fn source_to_dynamic_image(source: &IWICBitmapSource) -> Result<DynamicImage, String> {
+        let rgba_source = unsafe { WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, source) }
             .map_err(|e| format!("WIC format conversion failed: {e}"))?;
 
         let mut width = 0u32;
@@ -115,6 +97,95 @@ mod imp {
             .ok_or_else(|| "Failed to build RGBA image from WIC pixels.".to_string())?;
         Ok(DynamicImage::ImageRgba8(img))
     }
+
+    fn open_wic_frame(path: &Path) -> Result<(IWICImagingFactory, windows::Win32::Graphics::Imaging::IWICBitmapFrameDecode), String> {
+        let factory: IWICImagingFactory =
+            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+                .map_err(|e| format!("WIC init failed: {e}"))?;
+        let wide_path = HSTRING::from(path.as_os_str());
+        let decoder = unsafe {
+            factory.CreateDecoderFromFilename(
+                &wide_path,
+                None,
+                GENERIC_READ_FLAG,
+                WICDecodeMetadataCacheOnDemand,
+            )
+        }
+        .map_err(|e| format!("WIC could not open image: {e}"))?;
+        let frame = unsafe { decoder.GetFrame(0) }
+            .map_err(|e| format!("WIC could not read frame: {e}"))?;
+        Ok((factory, frame))
+    }
+
+    pub fn decode_with_wic(path: &Path) -> Result<DynamicImage, String> {
+        let _com = ComGuard::init();
+        let (_factory, frame) = open_wic_frame(path)?;
+        let base: IWICBitmapSource = frame.into();
+        source_to_dynamic_image(&base)
+    }
+
+    pub fn decode_with_wic_fit(
+        path: &Path,
+        max_w: Option<u32>,
+        max_h: Option<u32>,
+        allow_thumb: bool,
+        high_quality: bool,
+    ) -> Result<DynamicImage, String> {
+        let _com = ComGuard::init();
+        let (factory, frame) = open_wic_frame(path)?;
+
+        // Fast path: reuse embedded HEIF/RAW thumbnail for small gallery previews.
+        if allow_thumb {
+            let max_dim = max_w.unwrap_or(0).max(max_h.unwrap_or(0));
+            if let Ok(thumb) = unsafe { frame.GetThumbnail() } {
+                let (mut tw, mut th) = (0u32, 0u32);
+                if unsafe { thumb.GetSize(&mut tw, &mut th) }.is_ok()
+                    && tw.max(th) >= (max_dim / 2).max(96)
+                {
+                    if let Ok(img) = source_to_dynamic_image(&thumb) {
+                        return Ok(img);
+                    }
+                }
+            }
+        }
+
+        let (mut width, mut height) = (0u32, 0u32);
+        unsafe { frame.GetSize(&mut width, &mut height) }
+            .map_err(|e| format!("WIC GetSize failed: {e}"))?;
+        if width == 0 || height == 0 {
+            return Err("Decoded WIC image has zero dimensions.".into());
+        }
+
+        let scale = match (max_w, max_h) {
+            (Some(tw), Some(th)) => (tw as f64 / width as f64).min(th as f64 / height as f64),
+            (Some(tw), None) => tw as f64 / width as f64,
+            (None, Some(th)) => th as f64 / height as f64,
+            (None, None) => 1.0,
+        };
+        // Only downscale inside WIC; upscaling stays in fast_image_resize Lanczos3.
+        if scale >= 1.0 {
+            let base: IWICBitmapSource = frame.into();
+            return source_to_dynamic_image(&base);
+        }
+
+        let dst_w = ((width as f64 * scale).round() as u32).max(1);
+        let dst_h = ((height as f64 * scale).round() as u32).max(1);
+        let scaler = unsafe { factory.CreateBitmapScaler() }
+            .map_err(|e| format!("WIC CreateBitmapScaler failed: {e}"))?;
+        let mode = if high_quality {
+            WICBitmapInterpolationModeFant
+        } else {
+            WICBitmapInterpolationModeLinear
+        };
+        unsafe { scaler.Initialize(&frame, dst_w, dst_h, mode) }
+            .map_err(|e| format!("WIC scaler init failed: {e}"))?;
+        let base: IWICBitmapSource = scaler.into();
+        source_to_dynamic_image(&base)
+    }
+
+    pub fn decode_with_wic_scaled(path: &Path, max_dim: u32) -> Result<DynamicImage, String> {
+        decode_with_wic_fit(path, Some(max_dim), Some(max_dim), max_dim <= 260, max_dim > 260)
+    }
 }
 
 #[cfg(not(windows))]
@@ -136,6 +207,20 @@ mod imp {
     pub fn decode_with_wic(_path: &Path) -> Result<DynamicImage, String> {
         Err("WIC decoder is only available on Windows.".into())
     }
+
+    pub fn decode_with_wic_fit(
+        _path: &Path,
+        _max_w: Option<u32>,
+        _max_h: Option<u32>,
+        _allow_thumb: bool,
+        _high_quality: bool,
+    ) -> Result<DynamicImage, String> {
+        Err("WIC decoder is only available on Windows.".into())
+    }
+
+    pub fn decode_with_wic_scaled(_path: &Path, _max_dim: u32) -> Result<DynamicImage, String> {
+        Err("WIC decoder is only available on Windows.".into())
+    }
 }
 
-pub use imp::{decode_with_wic, probe_capabilities};
+pub use imp::{decode_with_wic, decode_with_wic_scaled, probe_capabilities};

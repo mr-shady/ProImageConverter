@@ -1,6 +1,6 @@
 [package]
 name = "pro-image-converter"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 description = "Fast, native Windows batch image converter written in Rust"
 license = "MIT"
@@ -32,6 +32,7 @@ image = { version = "0.25.10", default-features = false, features = [
     "webp",
 ] }
 image-webp = "0.2"
+libwebp-sys = "0.14"
 gif = "0.14"
 png = "0.18"
 tiff = "0.11"
@@ -45,11 +46,14 @@ serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-core = "0.60"
 windows = { version = "0.60", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Imaging",
     "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
     "Win32_UI_Controls",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
